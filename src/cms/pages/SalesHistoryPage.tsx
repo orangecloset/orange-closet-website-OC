@@ -7,6 +7,9 @@ import { api } from "../lib/api";
 import type { PagedSales } from "../lib/api";
 import { parsePrice, downloadReceiptPdf, openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
 import { Badge, Button, Container, Header, MobileList } from "../components/ui";
+import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
+import { exportSalesReport, fetchAllSales } from "../lib/export";
+import { useToast } from "../store/toastContext";
 
 const PAGE_SIZE = 50;
 
@@ -28,6 +31,7 @@ function formatMoney(value: number): string {
 export default function SalesHistoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   const [items, setItems] = useState<RecentSale[]>([]);
   const [totalItems, setTotalItems] = useState(0);
@@ -35,6 +39,24 @@ export default function SalesHistoryPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  const handleExport = async ({ format, range }: ExportDialogOptions) => {
+    try {
+      const sales = await fetchAllSales(range);
+      const fileName = await exportSalesReport(
+        { storeName: settings.storeName || "Store", range, sales },
+        format
+      );
+      showToast(
+        `Exported ${sales.length} sale${sales.length === 1 ? "" : "s"} to ${fileName}`
+      );
+    } catch (err) {
+      console.error("[cms] failed to export sales history", err);
+      showToast("Couldn't export sales history. Please try again.", false, "error");
+      throw err;
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,9 +121,15 @@ export default function SalesHistoryPage() {
         title="Sales History"
         subtitle={`${totalItems} sale${totalItems === 1 ? "" : "s"} recorded`}
         actions={
-          <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/inventory")}>
-            Back to Inventory
-          </Button>
+          <>
+            <Button variant="secondary" size="header" onClick={() => setExportOpen(true)}>
+              <Download className="h-4 w-4 shrink-0" />
+              Export
+            </Button>
+            <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/inventory")}>
+              Back to Inventory
+            </Button>
+          </>
         }
       />
 
@@ -320,6 +348,15 @@ export default function SalesHistoryPage() {
           </div>
         </div>
       </Container>
+
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="Export Sales History"
+        description="Download recorded sales as an Excel workbook or CSV file."
+        note="The export includes every sale in the selected date range, not just the current page."
+        onExport={handleExport}
+      />
     </div>
   );
 }

@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Loader2, Search, Boxes } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2, Search, Boxes } from "lucide-react";
 import { api } from "../lib/api";
 import type { StockMovement } from "../lib/api";
 import { useInventoryStats, useStockMovementsPaged } from "../lib/queries";
 import { openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
 import { useCms } from "../store/cmsContext";
 import { Badge, Button, Container, Header, Input, MobileList, Select, StatCard } from "../components/ui";
+import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
+import {
+  buildCurrentStockRows,
+  exportInventoryReport,
+  fetchAllProducts,
+  fetchAllStockMovements,
+} from "../lib/export";
+import { useToast } from "../store/toastContext";
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -45,10 +53,49 @@ function formatMoney(value: number): string {
 export default function InventoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [kindFilter, setKindFilter] = useState("all");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [includeStock, setIncludeStock] = useState(true);
+
+  const handleExport = async ({ format, range }: ExportDialogOptions) => {
+    try {
+      const movements = await fetchAllStockMovements({
+        ...range,
+        search: debouncedQuery,
+        kind: kindFilter,
+      });
+      let currentStock;
+      if (format === "xlsx" && includeStock) {
+        currentStock = buildCurrentStockRows(await fetchAllProducts());
+      }
+      const fileName = await exportInventoryReport(
+        {
+          storeName: settings.storeName || "Store",
+          range,
+          filtersLabel: [
+            kindFilter !== "all" ? `Type: ${KIND_BADGES[kindFilter as StockMovement["kind"]]?.label ?? kindFilter}` : "",
+            debouncedQuery.trim() ? `Search: "${debouncedQuery.trim()}"` : "",
+          ]
+            .filter(Boolean)
+            .join(", ") || undefined,
+          movements,
+          currentStock,
+        },
+        format
+      );
+      showToast(
+        `Exported ${movements.length} stock change${movements.length === 1 ? "" : "s"} to ${fileName}`
+      );
+    } catch (err) {
+      console.error("[cms] failed to export inventory", err);
+      showToast("Couldn't export inventory. Please try again.", false, "error");
+      throw err;
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
@@ -129,10 +176,16 @@ export default function InventoryPage() {
         title="Inventory"
         subtitle={`${totalItems} stock change${totalItems === 1 ? "" : "s"} recorded`}
         actions={
-          <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/sales-history")}>
-            Sales History
-            <ChevronRight className="h-4 w-4 shrink-0" />
-          </Button>
+          <>
+            <Button variant="secondary" size="header" onClick={() => setExportOpen(true)}>
+              <Download className="h-4 w-4 shrink-0" />
+              Export
+            </Button>
+            <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/sales-history")}>
+              Sales History
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            </Button>
+          </>
         }
       />
 
@@ -350,6 +403,18 @@ export default function InventoryPage() {
           </div>
         </div>
       </Container>
+
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="Export Inventory"
+        description="Download stock changes as an Excel workbook or CSV file."
+        note="The current search and type filters are applied to the export."
+        includeStockOption
+        includeStock={includeStock}
+        onIncludeStockChange={setIncludeStock}
+        onExport={handleExport}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
@@ -46,12 +46,36 @@ app.get("/", async (c) => {
   }
   const db = getDb(c.env);
 
+  const fromRaw = c.req.query("from");
+  const toRaw = c.req.query("to");
+  const fromDate = fromRaw ? new Date(fromRaw) : null;
+  const toDate = toRaw ? new Date(toRaw) : null;
+  if (
+    (fromDate && Number.isNaN(fromDate.getTime())) ||
+    (toDate && Number.isNaN(toDate.getTime()))
+  ) {
+    return c.json({ error: "Invalid date range" }, 400);
+  }
+  const conditions = [];
+  if (fromDate) {
+    conditions.push(
+      sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${fromDate.toISOString()}`
+    );
+  }
+  if (toDate) {
+    conditions.push(
+      sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) < ${toDate.toISOString()}`
+    );
+  }
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+
   const pageParam = c.req.query("page");
   if (pageParam === undefined) {
     const limit = Math.min(200, Math.max(1, Number(c.req.query("limit")) || 50));
     const rows = await db
       .select()
       .from(schema.sales)
+      .where(where)
       .orderBy(desc(schema.sales.createdAt))
       .limit(limit);
     return c.json(rows.map(toApiSale));
@@ -62,10 +86,12 @@ app.get("/", async (c) => {
   const [countResult, rows] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int` })
-      .from(schema.sales),
+      .from(schema.sales)
+      .where(where),
     db
       .select()
       .from(schema.sales)
+      .where(where)
       .orderBy(desc(schema.sales.createdAt))
       .limit(limit)
       .offset((page - 1) * limit),

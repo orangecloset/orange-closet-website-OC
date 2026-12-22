@@ -33,6 +33,16 @@ app.get("/", async (c) => {
   const limit = Math.min(100, Math.max(1, Number(c.req.query("limit")) || 50));
   const search = typeof c.req.query("search") === "string" ? c.req.query("search")!.trim() : "";
   const kind = typeof c.req.query("kind") === "string" ? c.req.query("kind")!.trim() : "";
+  const fromRaw = c.req.query("from");
+  const toRaw = c.req.query("to");
+  const fromDate = fromRaw ? new Date(fromRaw) : null;
+  const toDate = toRaw ? new Date(toRaw) : null;
+  if (
+    (fromDate && Number.isNaN(fromDate.getTime())) ||
+    (toDate && Number.isNaN(toDate.getTime()))
+  ) {
+    return c.json({ error: "Invalid date range" }, 400);
+  }
 
   const conditions = [];
   if (search) {
@@ -42,6 +52,12 @@ app.get("/", async (c) => {
   }
   if (kind === "sale" || kind === "edit" || kind === "create") {
     conditions.push(eq(schema.stockMovements.kind, kind));
+  }
+  if (fromDate) {
+    conditions.push(sql`${schema.stockMovements.createdAt} >= ${fromDate.toISOString()}`);
+  }
+  if (toDate) {
+    conditions.push(sql`${schema.stockMovements.createdAt} < ${toDate.toISOString()}`);
   }
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 

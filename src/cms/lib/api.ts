@@ -212,8 +212,12 @@ export const api = {
       `/api/sales/stats?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}&tz=${encodeURIComponent(params.tz)}`
     ),
 
-  listSalesPaged: (page: number, limit = 50) =>
-    request<PagedSales>(`/api/sales?page=${page}&limit=${limit}`),
+  listSalesPaged: (page: number, limit = 50, range?: { from?: string; to?: string }) => {
+    const q = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (range?.from) q.set("from", range.from);
+    if (range?.to) q.set("to", range.to);
+    return request<PagedSales>(`/api/sales?${q}`);
+  },
 
   recordSale: (sale: SaleInput) =>
     request<RecentSale>("/api/sales", { method: "POST", body: JSON.stringify(sale) }),
@@ -226,6 +230,8 @@ export const api = {
     search?: string;
     kind?: string;
     limit?: number;
+    from?: string;
+    to?: string;
   }) => {
     const q = new URLSearchParams({
       page: String(params.page),
@@ -233,6 +239,8 @@ export const api = {
     });
     if (params.search?.trim()) q.set("search", params.search.trim());
     if (params.kind && params.kind !== "all") q.set("kind", params.kind);
+    if (params.from) q.set("from", params.from);
+    if (params.to) q.set("to", params.to);
     return request<PagedStockMovements>(`/api/stock-movements?${q}`);
   },
 
