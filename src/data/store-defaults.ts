@@ -61,6 +61,7 @@ export function seedSettings(): SettingsConfig {
       { label: "Instagram", url: "" },
       { label: "YouTube", url: "" },
       { label: "Twitter", url: "" },
+      { label: "TikTok", url: "" },
     ],
     copyrightText: "",
     showShareButton: true,

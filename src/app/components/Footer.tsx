@@ -1,16 +1,20 @@
-import { useRef } from "react";
+import { useRef, type ComponentType } from "react";
 import { Link } from "react-router-dom";
 import {
-  Facebook, Instagram, Youtube, Twitter, type LucideIcon,
+  Facebook, Instagram, Youtube, Twitter,
 } from "lucide-react";
 import { useCatalog } from "../context/CatalogContext";
 import { useQrCode } from "../hooks/useQrCode";
+import TikTokIcon from "./TikTokIcon";
 
-const SOCIAL_ICONS = [
+type SocialIcon = ComponentType<{ className?: string }>;
+
+const SOCIAL_ICONS: { label: string; Icon: SocialIcon }[] = [
   { label: "Facebook", Icon: Facebook },
   { label: "Instagram", Icon: Instagram },
   { label: "YouTube", Icon: Youtube },
   { label: "Twitter", Icon: Twitter },
+  { label: "TikTok", Icon: TikTokIcon },
 ];
 
 export default function Footer() {
@@ -52,7 +56,7 @@ export default function Footer() {
       if (!Icon || !url) return null;
       return { label: s.label, url, Icon };
     })
-    .filter((s): s is { label: string; url: string; Icon: LucideIcon } => s !== null);
+    .filter((s): s is { label: string; url: string; Icon: SocialIcon } => s !== null);
 
   return (
     <footer className="bg-white pt-10 pb-6 border-t border-gray-100">

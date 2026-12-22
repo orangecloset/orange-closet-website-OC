@@ -20,6 +20,7 @@ import { formatDateTime, randomString } from "../lib/utils";
 import { SortableList, DragHandle } from "../components/SortableList";
 import { LegalSection } from "../components/LegalSection";
 import { RichTextEditor } from "../components/RichTextEditor";
+import TikTokIcon from "../../app/components/TikTokIcon";
 
 function LinkSection({
   title,
@@ -84,6 +85,7 @@ const SOCIAL_PLATFORMS = [
   { label: "Instagram", Icon: Instagram },
   { label: "YouTube", Icon: Youtube },
   { label: "Twitter", Icon: Twitter },
+  { label: "TikTok", Icon: TikTokIcon },
 ];
 
 export default function SettingsPage() {
