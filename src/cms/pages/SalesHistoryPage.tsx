@@ -353,8 +353,7 @@ export default function SalesHistoryPage() {
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export Sales History"
-        description="Download recorded sales as an Excel workbook or CSV file."
-        note="The export includes every sale in the selected date range, not just the current page."
+        description="Download sales records."
         onExport={handleExport}
       />
     </div>

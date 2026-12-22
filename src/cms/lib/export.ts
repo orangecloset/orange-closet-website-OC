@@ -46,16 +46,17 @@ const NUM_FMT_INT = "#,##0";
 const NUM_FMT_DATETIME = "yyyy-mm-dd h:mm AM/PM";
 
 const COLORS = {
-  titleBg: "FF1F2937",
-  titleFg: "FFFFFFFF",
-  titleSubFg: "FFE5E7EB",
-  accent: "FFF97316",
+  white: "FFFFFFFF",
+  titleFg: "FF111827",
+  titleSubFg: "FF4B5563",
+  accent: "FF374151",
   muted: "FF6B7280",
-  headerBg: "FF374151",
-  headerFg: "FFFFFFFF",
+  headerBg: "FFF3F4F6",
+  headerFg: "FF111827",
+  headerBorder: "FF9CA3AF",
   border: "FFE5E7EB",
-  band: "FFF9FAFB",
-  totalsBg: "FFFFF7ED",
+  band: "FFFAFAFA",
+  totalsBg: "FFF3F4F6",
   baseFg: "FF111827",
 };
 
@@ -208,7 +209,7 @@ function writeTitleBlock(
   sheet.mergeCells(1, 1, 1, lastCol);
   sheet.getCell(1, 1).value = meta.storeName || "Store";
   setRowBand(sheet, 1, lastCol, {
-    bg: COLORS.titleBg,
+    bg: COLORS.white,
     font: { bold: true, size: 16, color: { argb: COLORS.titleFg }, name: "Calibri" },
   });
   sheet.getCell(1, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
@@ -217,7 +218,7 @@ function writeTitleBlock(
   sheet.mergeCells(2, 1, 2, lastCol);
   sheet.getCell(2, 1).value = meta.title;
   setRowBand(sheet, 2, lastCol, {
-    bg: COLORS.titleBg,
+    bg: COLORS.white,
     font: { bold: true, size: 11, color: { argb: COLORS.titleSubFg }, name: "Calibri" },
   });
   sheet.getCell(2, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
@@ -226,7 +227,7 @@ function writeTitleBlock(
   sheet.mergeCells(3, 1, 3, lastCol);
   sheet.getCell(3, 1).value = `Date range: ${meta.rangeLabel}   •   Generated: ${formatDateTime(meta.generatedAt)}`;
   setRowBand(sheet, 3, lastCol, {
-    bg: "FFFFFFFF",
+    bg: COLORS.white,
     font: { size: 9, color: { argb: COLORS.muted }, name: "Calibri" },
     border: {
       bottom: { style: "medium", color: { argb: COLORS.accent } },
@@ -261,8 +262,8 @@ function writeDataTable(
       indent: 1,
     };
     cell.border = {
-      bottom: { style: "thin", color: { argb: COLORS.titleBg } },
-      right: { style: "thin", color: { argb: "FF4B5563" } },
+      bottom: { style: "medium", color: { argb: COLORS.headerBorder } },
+      right: { style: "thin", color: { argb: COLORS.border } },
     };
     sheet.getColumn(index + 1).width = col.width;
   });
@@ -323,7 +324,7 @@ function writeDataTable(
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COLORS.totalsBg } };
       cell.border = {
         top: { style: "medium", color: { argb: COLORS.accent } },
-        bottom: { style: "double", color: { argb: COLORS.accent } },
+        bottom: { style: "medium", color: { argb: COLORS.accent } },
       };
       cell.alignment = {
         vertical: "middle",
@@ -395,7 +396,7 @@ function writeSummarySheet(
     heading.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
     setRowBand(sheet, row, cols, {
       bg: COLORS.totalsBg,
-      border: borderBottom(COLORS.accent),
+      border: borderBottom(COLORS.headerBorder),
     });
     sheet.getRow(row).height = 22;
     row += 1;
@@ -464,7 +465,7 @@ function writeSummarySheet(
           cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COLORS.totalsBg } };
           cell.border = {
             top: { style: "medium", color: { argb: COLORS.accent } },
-            bottom: { style: "double", color: { argb: COLORS.accent } },
+            bottom: { style: "medium", color: { argb: COLORS.accent } },
           };
           cell.alignment = {
             vertical: "middle",

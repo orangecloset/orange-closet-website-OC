@@ -4,13 +4,12 @@ import { Button, Checkbox, Input, Label, Modal } from "./ui";
 import { cn } from "../lib/utils";
 import type { ExportFormat } from "../lib/export";
 
-type RangePreset = "month" | "last-month" | "year" | "all" | "custom";
+type RangePreset = "month" | "last-month" | "year" | "custom";
 
 const PRESETS: { key: RangePreset; label: string }[] = [
   { key: "month", label: "This month" },
   { key: "last-month", label: "Last month" },
   { key: "year", label: "This year" },
-  { key: "all", label: "All time" },
   { key: "custom", label: "Custom" },
 ];
 
@@ -56,9 +55,6 @@ function computeRange(
       }
       return { from, to };
     }
-    case "all":
-    default:
-      return {};
   }
 }
 
@@ -145,7 +141,7 @@ export function ExportDialog({
             ) : (
               <FileText className="h-4 w-4" />
             )}
-            Export CSV
+            CSV
           </Button>
           <Button
             variant="primary"
@@ -158,7 +154,7 @@ export function ExportDialog({
             ) : (
               <FileSpreadsheet className="h-4 w-4" />
             )}
-            Export Excel
+            Excel
           </Button>
         </>
       }
@@ -185,7 +181,7 @@ export function ExportDialog({
             ))}
           </div>
           {preset === "custom" && (
-            <div className="mt-1 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="mt-1 grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="export-from">From</Label>
                 <Input
@@ -209,39 +205,25 @@ export function ExportDialog({
                   onChange={(e) => setCustomTo(e.target.value)}
                 />
               </div>
-              {customInvalid ? (
-                <p className="text-xs text-[var(--tag-red-text)] sm:col-span-2">
-                  The start date must be on or before the end date.
+              {customInvalid && (
+                <p className="col-span-2 text-xs text-[var(--tag-red-text)]">
+                  Start date must be before end date.
                 </p>
-              ) : !customFrom && !customTo ? (
-                <p className="text-xs text-[var(--fg-muted)] sm:col-span-2">
-                  Leave both dates empty to export all time.
-                </p>
-              ) : null}
+              )}
             </div>
           )}
         </div>
 
         {includeStockOption && (
-          <div className="flex flex-col gap-1">
-            <Checkbox
-              checked={includeStock}
-              onChange={(value) => onIncludeStockChange?.(value)}
-              disabled={!!busy}
-              label="Include current stock sheet"
-            />
-            <p className="pl-6 text-xs text-[var(--fg-muted)]">
-              Adds an Excel sheet listing every product variant with its current stock and value.
-            </p>
-          </div>
+          <Checkbox
+            checked={includeStock}
+            onChange={(value) => onIncludeStockChange?.(value)}
+            disabled={!!busy}
+            label="Include current stock sheet"
+          />
         )}
 
         {note && <p className="text-xs text-[var(--fg-muted)]">{note}</p>}
-
-        <p className="text-xs text-[var(--fg-muted)]">
-          The file downloads directly to your device — Excel files are fully formatted with totals
-          and a summary sheet; CSV files contain the main table only.
-        </p>
       </div>
     </Modal>
   );

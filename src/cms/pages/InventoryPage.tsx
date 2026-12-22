@@ -408,8 +408,8 @@ export default function InventoryPage() {
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export Inventory"
-        description="Download stock changes as an Excel workbook or CSV file."
-        note="The current search and type filters are applied to the export."
+        description="Download stock changes."
+        note="Current filters applied."
         includeStockOption
         includeStock={includeStock}
         onIncludeStockChange={setIncludeStock}
