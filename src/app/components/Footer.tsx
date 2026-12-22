@@ -1,21 +1,8 @@
-import { useRef, type ComponentType } from "react";
+import { useRef } from "react";
 import { Link } from "react-router-dom";
-import {
-  Facebook, Instagram, Youtube, Twitter,
-} from "lucide-react";
 import { useCatalog } from "../context/CatalogContext";
 import { useQrCode } from "../hooks/useQrCode";
-import TikTokIcon from "./TikTokIcon";
-
-type SocialIcon = ComponentType<{ className?: string }>;
-
-const SOCIAL_ICONS: { label: string; Icon: SocialIcon }[] = [
-  { label: "Facebook", Icon: Facebook },
-  { label: "Instagram", Icon: Instagram },
-  { label: "YouTube", Icon: Youtube },
-  { label: "Twitter", Icon: Twitter },
-  { label: "TikTok", Icon: TikTokIcon },
-];
+import { getSocialIcon, type SocialIcon } from "./social-icons";
 
 export default function Footer() {
   const facebookQrContainerRef = useRef<HTMLDivElement>(null);
@@ -49,9 +36,7 @@ export default function Footer() {
 
   const activeSocials = (settings.socials ?? [])
     .map((s) => {
-      const Icon = SOCIAL_ICONS.find(
-        (i) => i.label.toLowerCase() === s.label.toLowerCase()
-      )?.Icon;
+      const Icon = getSocialIcon(s.label);
       const url = s.url.trim();
       if (!Icon || !url) return null;
       return { label: s.label, url, Icon };
@@ -161,7 +146,14 @@ export default function Footer() {
               <h4 className="font-bold text-xs uppercase tracking-widest mb-3">Visit Us</h4>
               <div className="flex items-center gap-4">
                 {activeSocials.map(({ Icon, label, url }) => (
-                  <a key={label} href={url} aria-label={label} className="text-gray-600 hover:text-black transition-colors">
+                  <a
+                    key={label}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={label}
+                    className="text-gray-600 hover:text-black transition-colors"
+                  >
                     <Icon className="w-5 h-5" />
                   </a>
                 ))}

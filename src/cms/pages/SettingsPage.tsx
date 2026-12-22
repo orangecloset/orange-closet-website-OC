@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Plus, X, Ban, Copy, Check, Eye, EyeOff, Trash2, TriangleAlert, Facebook, Instagram, Youtube, Twitter } from "lucide-react";
+import { Plus, X, Ban, Copy, Check, Eye, EyeOff, Trash2, TriangleAlert } from "lucide-react";
 import { useCms } from "../store/cmsContext";
 import { authHeaders } from "../store/auth";
 import type { AnnouncementMessage, FooterLink } from "../../data/store-types";
@@ -20,7 +20,7 @@ import { formatDateTime, randomString } from "../lib/utils";
 import { SortableList, DragHandle } from "../components/SortableList";
 import { LegalSection } from "../components/LegalSection";
 import { RichTextEditor } from "../components/RichTextEditor";
-import TikTokIcon from "../../app/components/TikTokIcon";
+import { SOCIAL_ICONS } from "../../app/components/social-icons";
 
 function LinkSection({
   title,
@@ -80,13 +80,7 @@ function LinkSection({
   );
 }
 
-const SOCIAL_PLATFORMS = [
-  { label: "Facebook", Icon: Facebook },
-  { label: "Instagram", Icon: Instagram },
-  { label: "YouTube", Icon: Youtube },
-  { label: "Twitter", Icon: Twitter },
-  { label: "TikTok", Icon: TikTokIcon },
-];
+const SOCIAL_PLATFORMS = SOCIAL_ICONS;
 
 export default function SettingsPage() {
   const { settings, configDirty, updateSettings, flushSaves, links, createCatalogLink, revokeCatalogLink, deleteCatalogLink } = useCms();

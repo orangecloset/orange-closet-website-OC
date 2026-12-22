@@ -5,6 +5,7 @@ import { TYPE_LABELS, primaryColor } from "../../data/products";
 import { useCatalog } from "../context/CatalogContext";
 import { splitNavItems } from "../lib/site-config";
 import ImageWithFallback from "./ImageWithFallback";
+import { getSocialIcon } from "./social-icons";
 
 function formatLabel(text: string): string {
   return text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -728,18 +729,23 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
             {settings.socials.filter(s => s.url).length > 0 && (
               <div className="border-t border-gray-100 px-6 py-4 shrink-0">
                 <p className="text-[10px] uppercase tracking-widest text-gray-400 mb-2">Visit us</p>
-                <div className="flex items-center gap-3 flex-wrap">
-                  {settings.socials.filter(s => s.url).map((s) => (
-                    <a
-                      key={s.label}
-                      href={s.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs uppercase tracking-widest text-gray-500 hover:text-black transition-colors"
-                    >
-                      {s.label}
-                    </a>
-                  ))}
+                <div className="flex items-center gap-4 flex-wrap">
+                  {settings.socials.filter(s => s.url).map((s) => {
+                    const Icon = getSocialIcon(s.label);
+                    return (
+                      <a
+                        key={s.label}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={s.label}
+                        title={s.label}
+                        className={Icon ? "text-gray-500 hover:text-black transition-colors" : "text-xs uppercase tracking-widest text-gray-500 hover:text-black transition-colors"}
+                      >
+                        {Icon ? <Icon className="w-5 h-5" /> : s.label}
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}
