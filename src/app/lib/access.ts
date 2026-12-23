@@ -35,6 +35,15 @@ export function getCatalogUid(): string | null {
   return getCatalogAccess()?.uid ?? null;
 }
 
+export function hasValidGrantSession(): boolean {
+  const access = getCatalogAccess();
+  return (
+    access?.mode === "grant" &&
+    Boolean(access.token) &&
+    !isCatalogTokenExpired(access.token)
+  );
+}
+
 export function getCatalogTokenExpiry(token: string | null): number | null {
   if (!token) return null;
   const parts = token.split(".");

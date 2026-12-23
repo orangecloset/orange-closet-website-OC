@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { setCatalogAccess } from "../lib/access";
+import { hasValidGrantSession, setCatalogAccess } from "../lib/access";
 import StatusMark from "../components/StatusMark";
 
 type PageState = "checking" | "pin" | "expired" | "revoked" | "error";
@@ -17,6 +17,13 @@ export default function CatalogAccessPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    // Staff who already unlocked with a PIN stay staff when opening a customer
+    // share link, so the 2-hour share token never replaces their grant.
+    if (hasValidGrantSession()) {
+      navigate(searchParams.get("p") || "/", { replace: true });
+      return;
+    }
+
     const shareToken = searchParams.get("t");
     if (!shareToken) return;
 
