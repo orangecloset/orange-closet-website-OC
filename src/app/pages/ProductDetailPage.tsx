@@ -1067,7 +1067,7 @@ export default function ProductDetailPage() {
           <h2 className="text-xl font-bold mb-6">You May Also Like</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
               {similar.map((item) => (
-                <div key={item.id} onClick={() => window.scrollTo(0, 0)}>
+                <div key={item.id}>
                   <ProductCard product={item} variant="compact" />
                 </div>
               ))}
