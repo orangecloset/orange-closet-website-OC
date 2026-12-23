@@ -798,7 +798,7 @@ export default function ProductDetailPage() {
 
         <div className="lg:pt-[17px]">
           <div className="flex items-start justify-between gap-4">
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 {(() => {
                   const saleInfo = getSaleInfo(product.price, product.compareAtPrice);

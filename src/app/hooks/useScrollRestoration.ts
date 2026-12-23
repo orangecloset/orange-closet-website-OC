@@ -5,6 +5,7 @@ export function useScrollRestoration() {
   const location = useLocation();
   const navigationType = useNavigationType();
   const prevSection = useRef("");
+  const activePathRef = useRef(location.pathname);
   const initedRef = useRef(false);
   const scrollPositionsRef = useRef<Record<string, number>>({});
 
@@ -18,6 +19,14 @@ export function useScrollRestoration() {
     }
   }
 
+  const persistPositions = () => {
+    try {
+      sessionStorage.setItem("scroll-positions", JSON.stringify(scrollPositionsRef.current));
+    } catch {
+      sessionStorage.removeItem("scroll-positions");
+    }
+  };
+
   useEffect(() => {
     if ("scrollRestoration" in window.history) {
       window.history.scrollRestoration = "manual";
@@ -27,15 +36,11 @@ export function useScrollRestoration() {
   useEffect(() => {
     let timer = 0;
     const handleScroll = () => {
-      scrollPositionsRef.current[location.pathname] = window.scrollY;
+      scrollPositionsRef.current[activePathRef.current] = window.scrollY;
       if (timer) return;
       timer = window.setTimeout(() => {
         timer = 0;
-        try {
-          sessionStorage.setItem("scroll-positions", JSON.stringify(scrollPositionsRef.current));
-        } catch {
-          sessionStorage.removeItem("scroll-positions");
-        }
+        persistPositions();
       }, 150);
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
@@ -43,13 +48,23 @@ export function useScrollRestoration() {
       window.removeEventListener("scroll", handleScroll);
       if (timer) clearTimeout(timer);
     };
-  }, [location.pathname]);
+  }, []);
 
   useLayoutEffect(() => {
-    const currentSection = location.pathname.split("/")[1] || "";
+    const pathname = location.pathname;
+    const previousPath = activePathRef.current;
+    const currentSection = pathname.split("/")[1] || "";
+
+    // Capture where the user actually was on the page they are leaving
+    // before any programmatic scroll reset on the new page runs.
+    if (previousPath !== pathname) {
+      scrollPositionsRef.current[previousPath] = window.scrollY;
+      persistPositions();
+      activePathRef.current = pathname;
+    }
 
     if (navigationType === "POP") {
-      const saved = scrollPositionsRef.current[location.pathname] ?? 0;
+      const saved = scrollPositionsRef.current[pathname] ?? 0;
       window.scrollTo(0, saved);
     } else if (prevSection.current !== currentSection) {
       window.scrollTo(0, 0);
