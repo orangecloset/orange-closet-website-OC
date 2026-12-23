@@ -1,11 +1,13 @@
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { colorStock } from "../../data/products";
 import { parsePriceValue } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
-import { getCatalogMode, getCatalogToken } from "../lib/access";
+import { getCatalogMode } from "../lib/access";
 import { buildMessengerUrl } from "../lib/messenger";
+import { copyTextToClipboard } from "../lib/clipboard";
 import { usePageTitle } from "../hooks/usePageTitle";
 import ImageWithFallback from "../components/ImageWithFallback";
 
@@ -18,7 +20,15 @@ export default function BagPage() {
   usePageTitle("Shopping Bag");
   const { getProduct, settings } = useCatalog();
   const bag = useBag();
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const isCustomer = getCatalogMode() === "share";
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   if (!isCustomer) {
     return <Navigate to="/" replace />;
@@ -59,15 +69,10 @@ export default function BagPage() {
     0
   );
   const messengerUrl = settings.messengerUrl?.trim() ?? "";
-  const canInquire = allValid && messengerUrl.length > 0;
+  const canInquire = allValid;
 
-  const productUrl = (productId: string): string => {
-    const path = `/products/${productId}`;
-    const token = getCatalogToken();
-    const origin = window.location.origin;
-    if (!token) return `${origin}${path}`;
-    return `${origin}/catalog/access?t=${encodeURIComponent(token)}&p=${encodeURIComponent(path)}`;
-  };
+  const productUrl = (productId: string): string =>
+    `${window.location.origin}/products/${encodeURIComponent(productId)}`;
 
   const handleInquire = () => {
     if (!canInquire) return;
@@ -84,8 +89,15 @@ export default function BagPage() {
     });
     const message = `I'm interested in these products:\n\n${lines.join("\n\n")}`;
     const url = buildMessengerUrl(messengerUrl, message);
-    if (!url) return;
-    window.open(url, "_blank", "noopener,noreferrer");
+    void copyTextToClipboard(message).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
+    });
+    if (url) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
   };
 
   if (bag.items.length === 0) {
@@ -272,9 +284,15 @@ export default function BagPage() {
             Inquire Now
           </button>
 
+          {copied && (
+            <p className="mt-3 text-xs text-gray-600">
+              Inquiry message copied to clipboard.
+            </p>
+          )}
           {!messengerUrl && (
             <p className="mt-3 text-xs text-red-700">
-              Messenger is not configured. Please contact the store.
+              Messenger is not configured, but your inquiry message will still
+              be copied.
             </p>
           )}
           {resolved.length > 0 && !allValid && (
@@ -283,9 +301,9 @@ export default function BagPage() {
             </p>
           )}
           <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
-            You'll be redirected to Messenger with your selected items
-            pre-filled. Final price and availability will be confirmed by the
-            store.
+            Your inquiry message will be copied to your clipboard and Messenger
+            will open with your selected items pre-filled. Final price and
+            availability will be confirmed by the store.
           </p>
         </aside>
       </div>
