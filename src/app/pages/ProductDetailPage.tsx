@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Share2, ShoppingBag, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, Share2, ShoppingBag, X } from "lucide-react";
 import { TYPE_LABELS, colorStock, productColorCss } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
+import { useBag } from "../context/BagContext";
 import { useViewport } from "../hooks/useViewport";
 import { getCatalogToken, getCatalogUid, getCatalogMode } from "../lib/access";
 import ProductCard from "../components/ProductCard";
@@ -119,6 +120,7 @@ function Accordion({
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
   const { getProduct, productsByType, settings, types } = useCatalog();
+  const { addItem: addToBag, hasItems: bagHasItems } = useBag();
   const viewport = useViewport();
   const product = productId ? getProduct(productId) : undefined;
 
@@ -148,7 +150,6 @@ export default function ProductDetailPage() {
   const lightboxGestureRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
   const lightboxPanRef = useRef<{ x: number; y: number } | null>(null);
   const lightboxDraggedRef = useRef(false);
-  const [, setAdded] = useState(false);
   const [failedImages, setFailedImages] = useState<string[]>([]);
 
   const galleryRef = useRef<HTMLDivElement>(null);
@@ -306,6 +307,7 @@ export default function ProductDetailPage() {
     setPickedColor(null);
     setImageIndex(0);
     setAdded(false);
+    setQuantity(1);
     setFailedImages([]);
     setSelectedSize("");
   }, [product?.id]);
@@ -349,13 +351,66 @@ export default function ProductDetailPage() {
     : "/";
   const activeColorObj = product?.colors[colorIndex];
   const [selectedSize, setSelectedSize] = useState<string>("");
+  const [quantity, setQuantity] = useState(1);
+  const [added, setAdded] = useState(false);
+  const addedTimerRef = useRef<number | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const isCustomer = getCatalogMode() === "share";
+
+  const variantStock = activeColorObj
+    ? needsSize
+      ? selectedSize
+        ? activeColorObj.sizes.find((s) => s.size === selectedSize)?.stock ?? 0
+        : 0
+      : colorStock(activeColorObj)
+    : 0;
+
+  useEffect(() => {
+    setQuantity((prev) => Math.max(1, Math.min(prev, Math.max(1, variantStock))));
+  }, [variantStock, colorIndex, selectedSize]);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    };
+  }, []);
 
   const handleSelectColor = (index: number) => {
     setPickedColor(index);
     setImageIndex(0);
     setSelectedSize("");
+    setQuantity(1);
+    setAdded(false);
+  };
+
+  const handleSelectSize = (size: string) => {
+    setSelectedSize(size);
+    setQuantity(1);
+    setAdded(false);
+  };
+
+  const canAddToBag =
+    isCustomer &&
+    Boolean(product) &&
+    Boolean(activeColorObj) &&
+    variantStock > 0 &&
+    (!needsSize || Boolean(selectedSize));
+
+  const handleAddToBag = () => {
+    if (!product || !activeColorObj || !canAddToBag) return;
+    addToBag(
+      {
+        productId: product.id,
+        colorName: activeColorObj.name,
+        size: needsSize ? selectedSize : "",
+      },
+      quantity,
+      variantStock
+    );
+    setAdded(true);
+    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => setAdded(false), 2000);
   };
 
   const handleShare = async () => {
@@ -841,15 +896,29 @@ export default function ProductDetailPage() {
                 )}
               </p>
             </div>
-            {settings.showShareButton && getCatalogMode() === "grant" && (
-              <button
-                onClick={handleShare}
-                disabled={sharing || copied}
-                aria-label="Share this product"
-                className={`shrink-0 mt-1 transition-colors ${copied ? "text-black cursor-default" : sharing ? "opacity-50 cursor-not-allowed" : "text-gray-500 hover:text-black"}`}
+            {isCustomer ? (
+              <Link
+                to="/bag"
+                aria-label="Shopping bag"
+                className="relative shrink-0 mt-1 text-gray-500 hover:text-black transition-colors"
               >
-                {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
-              </button>
+                <ShoppingBag className="w-5 h-5" />
+                {bagHasItems && (
+                  <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+                )}
+              </Link>
+            ) : (
+              settings.showShareButton &&
+              getCatalogMode() === "grant" && (
+                <button
+                  onClick={handleShare}
+                  disabled={sharing || copied}
+                  aria-label="Share this product"
+                  className={`shrink-0 mt-1 transition-colors ${copied ? "text-black cursor-default" : sharing ? "opacity-50 cursor-not-allowed" : "text-gray-500 hover:text-black"}`}
+                >
+                  {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
+                </button>
+              )
             )}
           </div>
 
@@ -889,7 +958,7 @@ export default function ProductDetailPage() {
                   return (
                     <button
                       key={vs.size}
-                      onClick={() => !out && setSelectedSize(vs.size)}
+                      onClick={() => !out && handleSelectSize(vs.size)}
                       disabled={out}
                       title={out ? "Out of stock" : `${vs.stock} available`}
                       className={`relative min-w-[3rem] px-4 py-2.5 text-sm font-medium border transition-all ${
@@ -916,6 +985,67 @@ export default function ProductDetailPage() {
                   </p>
                 );
               })()}
+            </div>
+          )}
+
+          {isCustomer && (
+            <div className="border-t border-gray-200 mt-5 pt-5">
+              <p className="text-xs uppercase tracking-widest text-gray-500 mb-3">
+                Quantity
+              </p>
+              <div className="flex items-stretch gap-3">
+                <div className="inline-flex items-stretch border border-gray-300 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    disabled={quantity <= 1 || variantStock <= 0}
+                    aria-label="Decrease quantity"
+                    className="w-9 flex items-center justify-center text-gray-600 hover:text-black transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-600"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-10 flex items-center justify-center text-sm tabular-nums border-x border-gray-300">
+                    {quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuantity((q) => Math.min(Math.max(1, variantStock), q + 1))
+                    }
+                    disabled={variantStock <= 0 || quantity >= variantStock}
+                    aria-label="Increase quantity"
+                    className="w-9 flex items-center justify-center text-gray-600 hover:text-black transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-600"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddToBag}
+                  disabled={!canAddToBag || added}
+                  className={`flex-1 min-w-0 inline-flex items-center justify-center gap-2 border px-4 py-3 text-xs uppercase tracking-widest transition-colors ${
+                    !canAddToBag
+                      ? "border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed"
+                      : added
+                        ? "border-black bg-black text-white cursor-default"
+                        : "border-black bg-black text-white hover:bg-white hover:text-black"
+                  }`}
+                >
+                  {added ? (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" />
+                      Added to Bag
+                    </>
+                  ) : (
+                    "Add to Bag"
+                  )}
+                </button>
+              </div>
+              {needsSize && !selectedSize && variantStock === 0 && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Select a size to add this item to your bag.
+                </p>
+              )}
             </div>
           )}
 
