@@ -301,9 +301,9 @@ export default function BagPage() {
             </p>
           )}
           <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
-            Your inquiry message will be copied to your clipboard and Messenger
-            will open with your selected items pre-filled. Final price and
-            availability will be confirmed by the store.
+            You'll be redirected to Messenger with your selected items
+            pre-filled. Final price and availability will be confirmed by the
+            store.
           </p>
         </aside>
       </div>
