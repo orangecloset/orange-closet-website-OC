@@ -127,6 +127,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
   const openTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const location = useLocation();
+  const isBagActive = location.pathname === "/shopping-bag";
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -444,11 +445,14 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               </button>
               {isCustomer ? (
                 <Link
-                  to="/bag"
+                  to="/shopping-bag"
                   aria-label="Shopping bag"
-                  className="relative hidden lg:flex text-gray-500 hover:text-black transition-colors"
+                  aria-current={isBagActive ? "page" : undefined}
+                  className={`relative hidden lg:flex transition-colors ${
+                    isBagActive ? "text-black" : "text-gray-500 hover:text-black"
+                  }`}
                 >
-                  <ShoppingBag className="w-5 h-5" />
+                  <ShoppingBag className="w-5 h-5" strokeWidth={1.5} />
                   {bagHasItems && (
                     <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
                   )}
@@ -668,6 +672,22 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                 >
                   <Search className="w-5 h-5" />
                 </button>
+                {isCustomer && (
+                  <Link
+                    to="/shopping-bag"
+                    onClick={navigateAndCloseMobileMenu}
+                    aria-label="Shopping bag"
+                    aria-current={isBagActive ? "page" : undefined}
+                    className={`relative transition-colors ${
+                      isBagActive ? "text-black" : "text-gray-500 hover:text-black"
+                    }`}
+                  >
+                    <ShoppingBag className="w-5 h-5" strokeWidth={1.5} />
+                    {bagHasItems && (
+                      <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+                    )}
+                  </Link>
+                )}
                 {showShare && (
                   <button
                     aria-label="Share"
@@ -688,28 +708,6 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               </div>
             </div>
             <nav className="flex-1 overflow-y-auto py-1">
-              {isCustomer && (
-                <>
-                  <Link
-                    to="/bag"
-                    onClick={navigateAndCloseMobileMenu}
-                    className={`flex items-center gap-2.5 px-6 py-3.5 text-base tracking-wide transition-colors ${
-                      location.pathname === "/bag"
-                        ? "text-black font-medium"
-                        : "text-gray-500 hover:text-black hover:bg-gray-50"
-                    }`}
-                  >
-                    <span className="relative inline-flex shrink-0">
-                      <ShoppingBag className="w-5 h-5" />
-                      {bagHasItems && (
-                        <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
-                      )}
-                    </span>
-                    Shopping Bag
-                  </Link>
-                  <div className="border-t border-gray-100 mx-6" />
-                </>
-              )}
               {[...mainNavItems, ...moreNavItems].map((item, idx) => {
                 const isActive = location.pathname.startsWith(item.href);
                 const showDivider = idx === 0 ? null : <div className="border-t border-gray-100 mx-6" />;

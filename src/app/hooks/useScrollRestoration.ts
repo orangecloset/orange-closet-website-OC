@@ -66,10 +66,7 @@ export function useScrollRestoration() {
     if (navigationType === "POP") {
       const saved = scrollPositionsRef.current[pathname] ?? 0;
       window.scrollTo(0, saved);
-    } else if (
-      prevSection.current !== currentSection ||
-      pathname.startsWith("/products/")
-    ) {
+    } else if (prevSection.current !== currentSection) {
       window.scrollTo(0, 0);
     }
     prevSection.current = currentSection;

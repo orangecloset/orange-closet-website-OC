@@ -47,7 +47,7 @@ export default function App() {
           <Route path="/products/:productId" element={<ProductDetailPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/legal/:slug" element={<LegalPage />} />
-          <Route path="/bag" element={<BagPage />} />
+          <Route path="/shopping-bag" element={<BagPage />} />
           <Route
             path="/new-arrivals"
             element={<CollectionPage title="New Arrivals" products={newArrivals} />}

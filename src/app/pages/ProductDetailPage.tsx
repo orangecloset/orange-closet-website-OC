@@ -120,7 +120,7 @@ function Accordion({
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
   const { getProduct, productsByType, settings, types } = useCatalog();
-  const { addItem: addToBag, hasItems: bagHasItems } = useBag();
+  const { addItem: addToBag } = useBag();
   const viewport = useViewport();
   const product = productId ? getProduct(productId) : undefined;
 
@@ -896,29 +896,15 @@ export default function ProductDetailPage() {
                 )}
               </p>
             </div>
-            {isCustomer ? (
-              <Link
-                to="/bag"
-                aria-label="Shopping bag"
-                className="relative shrink-0 mt-1 text-gray-500 hover:text-black transition-colors"
+            {settings.showShareButton && getCatalogMode() === "grant" && (
+              <button
+                onClick={handleShare}
+                disabled={sharing || copied}
+                aria-label="Share this product"
+                className={`shrink-0 mt-1 transition-colors ${copied ? "text-black cursor-default" : sharing ? "opacity-50 cursor-not-allowed" : "text-gray-500 hover:text-black"}`}
               >
-                <ShoppingBag className="w-5 h-5" />
-                {bagHasItems && (
-                  <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
-                )}
-              </Link>
-            ) : (
-              settings.showShareButton &&
-              getCatalogMode() === "grant" && (
-                <button
-                  onClick={handleShare}
-                  disabled={sharing || copied}
-                  aria-label="Share this product"
-                  className={`shrink-0 mt-1 transition-colors ${copied ? "text-black cursor-default" : sharing ? "opacity-50 cursor-not-allowed" : "text-gray-500 hover:text-black"}`}
-                >
-                  {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
-                </button>
-              )
+                {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
+              </button>
             )}
           </div>
 
@@ -1067,7 +1053,7 @@ export default function ProductDetailPage() {
           <h2 className="text-xl font-bold mb-6">You May Also Like</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
               {similar.map((item) => (
-                <div key={item.id}>
+                <div key={item.id} onClick={() => window.scrollTo(0, 0)}>
                   <ProductCard product={item} variant="compact" />
                 </div>
               ))}

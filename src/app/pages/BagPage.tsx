@@ -96,7 +96,7 @@ export default function BagPage() {
           Your bag is empty
         </h1>
         <p className="text-sm sm:text-base text-gray-500 mb-8">
-          Add your favourite products to your bag and inquire with us.
+          Add favourites to your bag and inquire with us.
         </p>
         <Link
           to="/"
