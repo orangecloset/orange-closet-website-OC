@@ -12,6 +12,7 @@ import CollectionPage from "./pages/CollectionPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import AboutPage from "./pages/AboutPage";
 import LegalPage from "./pages/LegalPage";
+import BagPage from "./pages/BagPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import CatalogLockScreen from "./pages/CatalogLockScreen";
 import { useCatalog } from "./context/CatalogContext";
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="/products/:productId" element={<ProductDetailPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/legal/:slug" element={<LegalPage />} />
+          <Route path="/bag" element={<BagPage />} />
           <Route
             path="/new-arrivals"
             element={<CollectionPage title="New Arrivals" products={newArrivals} />}

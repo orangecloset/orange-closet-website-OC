@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./app/App.tsx";
 import { StoreProvider } from "./app/hooks/useStore.tsx";
 import { CatalogProvider } from "./app/context/CatalogContext.tsx";
+import { BagProvider } from "./app/context/BagContext.tsx";
 import { applyBranding } from "./data/store-defaults";
 import { ErrorBoundary } from "./app/components/ErrorBoundary.tsx";
 import "./styles/index.css";
@@ -53,7 +54,9 @@ createRoot(document.getElementById("root")!).render(
               path="/*"
               element={
                 <CatalogProvider>
-                  <App />
+                  <BagProvider>
+                    <App />
+                  </BagProvider>
                 </CatalogProvider>
               }
             />

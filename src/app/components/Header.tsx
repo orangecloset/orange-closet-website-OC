@@ -3,6 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { Menu, X, Search, Share2, ChevronDown, ShoppingBag } from "lucide-react";
 import { TYPE_LABELS, primaryColor } from "../../data/products";
 import { useCatalog } from "../context/CatalogContext";
+import { useBag } from "../context/BagContext";
+import { getCatalogMode } from "../lib/access";
 import { splitNavItems } from "../lib/site-config";
 import ImageWithFallback from "./ImageWithFallback";
 import { getSocialIcon } from "./social-icons";
@@ -109,6 +111,8 @@ type HeaderProps = {
 
 export default function Header({ onShare, showShare = true }: HeaderProps) {
   const { products, types, settings } = useCatalog();
+  const { hasItems: bagHasItems } = useBag();
+  const isCustomer = getCatalogMode() === "share";
   const headerSubtitle = (settings.headerSubtitle ?? "").trim();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMenuClosing, setMobileMenuClosing] = useState(false);
@@ -438,14 +442,27 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               >
                 <Search className="w-5 h-5" />
               </button>
-              {showShare && (
-                <button
-                  aria-label="Share"
-                  onClick={onShare}
-                  className="hidden sm:flex text-gray-500 hover:text-black transition-colors"
+              {isCustomer ? (
+                <Link
+                  to="/bag"
+                  aria-label="Shopping bag"
+                  className="relative hidden lg:flex text-gray-500 hover:text-black transition-colors"
                 >
-                  <Share2 className="w-5 h-5" />
-                </button>
+                  <ShoppingBag className="w-5 h-5" />
+                  {bagHasItems && (
+                    <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+                  )}
+                </Link>
+              ) : (
+                showShare && (
+                  <button
+                    aria-label="Share"
+                    onClick={onShare}
+                    className="hidden sm:flex text-gray-500 hover:text-black transition-colors"
+                  >
+                    <Share2 className="w-5 h-5" />
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -671,6 +688,28 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               </div>
             </div>
             <nav className="flex-1 overflow-y-auto py-1">
+              {isCustomer && (
+                <>
+                  <Link
+                    to="/bag"
+                    onClick={navigateAndCloseMobileMenu}
+                    className={`flex items-center gap-2.5 px-6 py-3.5 text-base tracking-wide transition-colors ${
+                      location.pathname === "/bag"
+                        ? "text-black font-medium"
+                        : "text-gray-500 hover:text-black hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className="relative inline-flex shrink-0">
+                      <ShoppingBag className="w-5 h-5" />
+                      {bagHasItems && (
+                        <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+                      )}
+                    </span>
+                    Shopping Bag
+                  </Link>
+                  <div className="border-t border-gray-100 mx-6" />
+                </>
+              )}
               {[...mainNavItems, ...moreNavItems].map((item, idx) => {
                 const isActive = location.pathname.startsWith(item.href);
                 const showDivider = idx === 0 ? null : <div className="border-t border-gray-100 mx-6" />;
