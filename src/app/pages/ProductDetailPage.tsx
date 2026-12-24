@@ -120,7 +120,7 @@ function Accordion({
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
   const { getProduct, productsByType, settings, types } = useCatalog();
-  const { addItem: addToBag } = useBag();
+  const { addItem: addToBag, items: bagItems } = useBag();
   const viewport = useViewport();
   const product = productId ? getProduct(productId) : undefined;
 
@@ -366,6 +366,16 @@ export default function ProductDetailPage() {
       : colorStock(activeColorObj)
     : 0;
 
+  const inBagQuantity =
+    product && activeColorObj
+      ? (bagItems.find(
+          (item) =>
+            item.productId === product.id &&
+            item.colorName === activeColorObj.name &&
+            item.size === (needsSize ? selectedSize : "")
+        )?.quantity ?? 0)
+      : 0;
+
   useEffect(() => {
     setQuantity((prev) => Math.max(1, Math.min(prev, Math.max(1, variantStock))));
   }, [variantStock, colorIndex, selectedSize]);
@@ -410,7 +420,7 @@ export default function ProductDetailPage() {
     );
     setAdded(true);
     if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
-    addedTimerRef.current = window.setTimeout(() => setAdded(false), 2000);
+    addedTimerRef.current = window.setTimeout(() => setAdded(false), 3000);
   };
 
   const handleShare = async () => {
@@ -978,6 +988,9 @@ export default function ProductDetailPage() {
             <div className="border-t border-gray-200 mt-5 pt-5">
               <p className="text-xs uppercase tracking-widest text-gray-500 mb-3">
                 Quantity
+                {inBagQuantity > 0 && (
+                  <span> · Already in bag: {inBagQuantity}</span>
+                )}
               </p>
               <div className="flex items-stretch gap-3">
                 <div className="inline-flex items-stretch border border-gray-300 shrink-0">
@@ -1059,6 +1072,19 @@ export default function ProductDetailPage() {
               ))}
             </div>
         </section>
+      )}
+
+      {added && (
+        <Link
+          to="/shopping-bag"
+          aria-label="Added to bag. View bag."
+          className="fixed bottom-4 sm:bottom-6 left-1/2 z-[110] -translate-x-1/2 inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg transition-colors hover:bg-white hover:text-black"
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Added to Bag</span>
+          <span aria-hidden="true" className="opacity-50">·</span>
+          <span className="underline underline-offset-4">View Bag</span>
+        </Link>
       )}
 
       {lightboxIndex !== null && activeImages[lightboxIndex] && (

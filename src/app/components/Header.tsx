@@ -372,11 +372,14 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
           >
 
             <button
-              className="lg:hidden p-1 text-black"
+              className="relative lg:hidden p-1 text-black"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label="Toggle menu"
             >
               <Menu className="w-5 h-5" />
+              {isCustomer && bagHasItems && (
+                <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+              )}
             </button>
 
             <nav className="hidden lg:flex items-center text-[13px] uppercase tracking-wide shrink-0">
