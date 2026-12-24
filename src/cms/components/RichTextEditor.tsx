@@ -330,11 +330,11 @@ export function RichTextEditor({
                   <MenuItem
                     onClick={() =>
                       runCommand(() =>
-                        editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: false }).run()
+                        editor.chain().focus().insertTable({ rows: 1, cols: 2, withHeaderRow: false }).run()
                       )
                     }
                   >
-                    Insert 3 × 2 table
+                    Insert 1 × 2 table
                   </MenuItem>
                   <MenuItem
                     disabled={!state.inTable}

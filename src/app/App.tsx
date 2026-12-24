@@ -68,7 +68,7 @@ export default function App() {
       <Footer />
       {shareOpen && <ShareModal onClose={() => setShareOpen(false)} />}
       <ScrollToTopButton />
-      <ScrollHint />
+      {pathname === "/" && <ScrollHint />}
     </div>
   );
 }
