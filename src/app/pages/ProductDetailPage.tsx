@@ -307,6 +307,8 @@ export default function ProductDetailPage() {
     setPickedColor(null);
     setImageIndex(0);
     setAdded(false);
+    setToastOpen(false);
+    setToastClosing(false);
     setQuantity(1);
     setFailedImages([]);
     setSelectedSize("");
@@ -354,7 +356,10 @@ export default function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const [addedCount, setAddedCount] = useState(1);
+  const [toastOpen, setToastOpen] = useState(false);
+  const [toastClosing, setToastClosing] = useState(false);
   const addedTimerRef = useRef<number | undefined>(undefined);
+  const toastExitTimerRef = useRef<number | undefined>(undefined);
   const addedDeadlineRef = useRef(0);
   const addedRemainingRef = useRef(0);
   const [copied, setCopied] = useState(false);
@@ -386,7 +391,8 @@ export default function ProductDetailPage() {
 
   useEffect(() => {
     return () => {
-      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+      if (addedTimerRef.current !== undefined) window.clearTimeout(addedTimerRef.current);
+      if (toastExitTimerRef.current !== undefined) window.clearTimeout(toastExitTimerRef.current);
     };
   }, []);
 
@@ -397,6 +403,23 @@ export default function ProductDetailPage() {
     }
   };
 
+  const clearToastExitTimer = () => {
+    if (toastExitTimerRef.current !== undefined) {
+      window.clearTimeout(toastExitTimerRef.current);
+      toastExitTimerRef.current = undefined;
+    }
+  };
+
+  const beginToastExit = () => {
+    clearToastExitTimer();
+    setToastClosing(true);
+    toastExitTimerRef.current = window.setTimeout(() => {
+      toastExitTimerRef.current = undefined;
+      setToastOpen(false);
+      setToastClosing(false);
+    }, 300);
+  };
+
   const startAddedTimer = (ms: number) => {
     clearAddedTimer();
     addedRemainingRef.current = ms;
@@ -405,6 +428,7 @@ export default function ProductDetailPage() {
       addedTimerRef.current = undefined;
       addedRemainingRef.current = 0;
       setAdded(false);
+      beginToastExit();
     }, ms);
   };
 
@@ -427,6 +451,7 @@ export default function ProductDetailPage() {
     clearAddedTimer();
     addedRemainingRef.current = 0;
     setAdded(false);
+    if (toastOpen) beginToastExit();
   };
 
   const handleSelectSize = (size: string) => {
@@ -435,6 +460,7 @@ export default function ProductDetailPage() {
     clearAddedTimer();
     addedRemainingRef.current = 0;
     setAdded(false);
+    if (toastOpen) beginToastExit();
   };
 
   const atBagLimit =
@@ -467,6 +493,9 @@ export default function ProductDetailPage() {
     );
     setAddedCount(addedQuantity);
     setAdded(true);
+    clearToastExitTimer();
+    setToastClosing(false);
+    setToastOpen(true);
     startAddedTimer(4000);
   };
 
@@ -1131,13 +1160,13 @@ export default function ProductDetailPage() {
         </section>
       )}
 
-      {added && (
+      {toastOpen && (
         <Link
           to="/shopping-bag"
           aria-label={`${addedCount} ${addedCount === 1 ? "item" : "items"} added. View bag.`}
           onMouseEnter={pauseAddedTimer}
           onMouseLeave={resumeAddedTimer}
-          className="toast anim-in fixed bottom-4 sm:bottom-6 left-1/2 z-[110] inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg transition-colors hover:bg-white hover:text-black"
+          className={`toast ${toastClosing ? "anim-out pointer-events-none" : "anim-in"} fixed bottom-4 sm:bottom-6 left-1/2 z-[110] inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg transition-colors hover:bg-white hover:text-black`}
         >
           <Check className="w-3.5 h-3.5 shrink-0" />
           <span>{addedCount} {addedCount === 1 ? "item" : "items"} added</span>
