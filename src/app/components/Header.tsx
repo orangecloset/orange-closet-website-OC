@@ -378,7 +378,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
             >
               <Menu className="w-5 h-5" />
               {isCustomer && bagHasItems && (
-                <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+                <span className="absolute right-0.5 top-0.5 w-1.5 h-1.5 rounded-full bg-black" />
               )}
             </button>
 

@@ -353,7 +353,10 @@ export default function ProductDetailPage() {
   const [selectedSize, setSelectedSize] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  const [addedCount, setAddedCount] = useState(1);
   const addedTimerRef = useRef<number | undefined>(undefined);
+  const addedDeadlineRef = useRef(0);
+  const addedRemainingRef = useRef(0);
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
   const isCustomer = getCatalogMode() === "share";
@@ -375,10 +378,11 @@ export default function ProductDetailPage() {
             item.size === (needsSize ? selectedSize : "")
         )?.quantity ?? 0)
       : 0;
+  const remainingStock = Math.max(0, variantStock - inBagQuantity);
 
   useEffect(() => {
-    setQuantity((prev) => Math.max(1, Math.min(prev, Math.max(1, variantStock))));
-  }, [variantStock, colorIndex, selectedSize]);
+    setQuantity((prev) => Math.max(1, Math.min(prev, Math.max(1, remainingStock))));
+  }, [remainingStock, colorIndex, selectedSize]);
 
   useEffect(() => {
     return () => {
@@ -386,29 +390,72 @@ export default function ProductDetailPage() {
     };
   }, []);
 
+  const clearAddedTimer = () => {
+    if (addedTimerRef.current !== undefined) {
+      window.clearTimeout(addedTimerRef.current);
+      addedTimerRef.current = undefined;
+    }
+  };
+
+  const startAddedTimer = (ms: number) => {
+    clearAddedTimer();
+    addedRemainingRef.current = ms;
+    addedDeadlineRef.current = Date.now() + ms;
+    addedTimerRef.current = window.setTimeout(() => {
+      addedTimerRef.current = undefined;
+      addedRemainingRef.current = 0;
+      setAdded(false);
+    }, ms);
+  };
+
+  const pauseAddedTimer = () => {
+    if (addedTimerRef.current === undefined) return;
+    clearAddedTimer();
+    addedRemainingRef.current = Math.max(0, addedDeadlineRef.current - Date.now());
+  };
+
+  const resumeAddedTimer = () => {
+    if (addedTimerRef.current !== undefined || addedRemainingRef.current <= 0) return;
+    startAddedTimer(addedRemainingRef.current);
+  };
+
   const handleSelectColor = (index: number) => {
     setPickedColor(index);
     setImageIndex(0);
     setSelectedSize("");
     setQuantity(1);
+    clearAddedTimer();
+    addedRemainingRef.current = 0;
     setAdded(false);
   };
 
   const handleSelectSize = (size: string) => {
     setSelectedSize(size);
     setQuantity(1);
+    clearAddedTimer();
+    addedRemainingRef.current = 0;
     setAdded(false);
   };
+
+  const atBagLimit =
+    isCustomer &&
+    Boolean(product) &&
+    Boolean(activeColorObj) &&
+    variantStock > 0 &&
+    (!needsSize || Boolean(selectedSize)) &&
+    remainingStock <= 0;
 
   const canAddToBag =
     isCustomer &&
     Boolean(product) &&
     Boolean(activeColorObj) &&
     variantStock > 0 &&
+    remainingStock > 0 &&
     (!needsSize || Boolean(selectedSize));
 
   const handleAddToBag = () => {
     if (!product || !activeColorObj || !canAddToBag) return;
+    const addedQuantity = Math.min(quantity, remainingStock);
     addToBag(
       {
         productId: product.id,
@@ -418,9 +465,9 @@ export default function ProductDetailPage() {
       quantity,
       variantStock
     );
+    setAddedCount(addedQuantity);
     setAdded(true);
-    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
-    addedTimerRef.current = window.setTimeout(() => setAdded(false), 3000);
+    startAddedTimer(4000);
   };
 
   const handleShare = async () => {
@@ -997,7 +1044,7 @@ export default function ProductDetailPage() {
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    disabled={quantity <= 1 || variantStock <= 0}
+                    disabled={quantity <= 1 || remainingStock <= 0}
                     aria-label="Decrease quantity"
                     className="w-9 flex items-center justify-center text-gray-600 hover:text-black transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-600"
                   >
@@ -1009,36 +1056,46 @@ export default function ProductDetailPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setQuantity((q) => Math.min(Math.max(1, variantStock), q + 1))
+                      setQuantity((q) => Math.min(Math.max(1, remainingStock), q + 1))
                     }
-                    disabled={variantStock <= 0 || quantity >= variantStock}
+                    disabled={remainingStock <= 0 || quantity >= remainingStock}
                     aria-label="Increase quantity"
                     className="w-9 flex items-center justify-center text-gray-600 hover:text-black transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-600"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleAddToBag}
-                  disabled={!canAddToBag || added}
-                  className={`flex-1 min-w-0 inline-flex items-center justify-center gap-2 border px-4 py-3 text-xs uppercase tracking-widest transition-colors ${
-                    !canAddToBag
-                      ? "border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed"
-                      : added
+                {!added && atBagLimit ? (
+                  <Link
+                    to="/shopping-bag"
+                    className="flex-1 min-w-0 inline-flex items-center justify-center gap-2 border border-black bg-black px-4 py-3 text-xs uppercase tracking-widest text-white transition-colors hover:bg-white hover:text-black"
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    In your bag
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleAddToBag}
+                    disabled={!canAddToBag || added}
+                    className={`flex-1 min-w-0 inline-flex items-center justify-center gap-2 border px-4 py-3 text-xs uppercase tracking-widest transition-colors ${
+                      added
                         ? "border-black bg-black text-white cursor-default"
-                        : "border-black bg-black text-white hover:bg-white hover:text-black"
-                  }`}
-                >
-                  {added ? (
-                    <>
-                      <Check className="w-4 h-4 shrink-0" />
-                      Added to Bag
-                    </>
-                  ) : (
-                    "Add to Bag"
-                  )}
-                </button>
+                        : !canAddToBag
+                          ? "border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed"
+                          : "border-black bg-black text-white hover:bg-white hover:text-black"
+                    }`}
+                  >
+                    {added ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        Added to Bag
+                      </>
+                    ) : (
+                      "Add to Bag"
+                    )}
+                  </button>
+                )}
               </div>
               {needsSize && !selectedSize && variantStock === 0 && (
                 <p className="mt-2 text-xs text-gray-500">
@@ -1077,13 +1134,15 @@ export default function ProductDetailPage() {
       {added && (
         <Link
           to="/shopping-bag"
-          aria-label="Added to bag. View bag."
-          className="fixed bottom-4 sm:bottom-6 left-1/2 z-[110] -translate-x-1/2 inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg transition-colors hover:bg-white hover:text-black"
+          aria-label={`${addedCount} ${addedCount === 1 ? "item" : "items"} added. View bag.`}
+          onMouseEnter={pauseAddedTimer}
+          onMouseLeave={resumeAddedTimer}
+          className="toast anim-in fixed bottom-4 sm:bottom-6 left-1/2 z-[110] inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg transition-colors hover:bg-white hover:text-black"
         >
           <Check className="w-3.5 h-3.5 shrink-0" />
-          <span>Added to Bag</span>
+          <span>{addedCount} {addedCount === 1 ? "item" : "items"} added</span>
           <span aria-hidden="true" className="opacity-50">·</span>
-          <span className="underline underline-offset-4">View Bag</span>
+          <span className="underline underline-offset-4">View bag</span>
         </Link>
       )}
 
