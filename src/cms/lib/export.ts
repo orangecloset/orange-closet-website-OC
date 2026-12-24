@@ -155,7 +155,6 @@ function csvEscape(value: CellValue): string {
     return Number.isFinite(value) ? String(value) : "";
   }
   let text = value;
-  // Prevent spreadsheet formula injection when opened in Excel.
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   if (/[",\r\n]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
@@ -419,7 +418,6 @@ function writeSummarySheet(
         row += 1;
       }
     } else {
-      // Table headers
       section.columns.forEach((col, index) => {
         const cell = sheet.getCell(row, index + 1);
         cell.value = col.header;
@@ -504,7 +502,6 @@ async function writeWorkbook(
   }
   writeSummarySheet(workbook, meta, summary);
 
-  // Keep Summary as the last tab, main data first.
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer as unknown as ArrayBuffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

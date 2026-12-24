@@ -17,7 +17,6 @@ function formatAxis(value: number): string {
     const k = value / 1000;
     return `₱${k >= 10 ? Math.round(k) : Number(k.toFixed(1))}k`;
   }
-  // Keep small scales readable instead of collapsing several ticks onto "₱1".
   if (value > 0 && value < 10) return `₱${value.toFixed(2)}`;
   return `₱${Math.round(value)}`;
 }
@@ -114,8 +113,6 @@ export default function SalesLineChart({ data }: { data: SalesDailyPoint[] }) {
     setHover(index);
   };
 
-  // Pick x labels by pixel spacing so the last two dates never collide on
-  // narrow screens, and always keep the first and last day visible.
   const labelIndices = useMemo(() => {
     if (!geo) return [];
     const last = geo.points.length - 1;
