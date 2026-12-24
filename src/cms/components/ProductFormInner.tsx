@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -92,6 +93,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
   const [saving, setSaving] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [stockProduct, setStockProduct] = useState<CmsProduct | null>(editing ?? null);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const [colors, setColors] = useState<ColorInput[]>(
     editing?.colors.length
@@ -109,6 +111,20 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
         })
       : [{ id: makeColorId(), name: "Default", hexes: ["#e5e7eb"], images: [""], stockBySize: defaultStockBySize([]) }]
   );
+
+  useEffect(() => {
+    if (!previewImage) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewImage(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [previewImage]);
 
   const typeInfo = types.find((t) => t.slug === type);
   const categories = useMemo(() => typeInfo?.categories ?? [], [typeInfo]);
@@ -664,11 +680,19 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                   renderItem={(img, imgIdx, imageDragHandleProps) => (
                                     <div className="flex items-center gap-2">
                                       <DragHandle handleProps={imageDragHandleProps} />
-                                      <img
-                                        src={img}
-                                        alt=""
-                                        className="h-20 w-20 shrink-0 rounded-md object-cover bg-[var(--bg-base)]"
-                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewImage(img)}
+                                        title="Click to preview"
+                                        aria-label={`Preview ${c.name || "color"} image ${imgIdx + 1}`}
+                                        className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+                                      >
+                                        <img
+                                          src={img}
+                                          alt=""
+                                          className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
+                                        />
+                                      </button>
                                       <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
                                         {imgIdx === 0 ? "Main" : `Image ${imgIdx}`}
                                       </span>
@@ -845,6 +869,32 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
         onClose={() => setStockModalOpen(false)}
         onSaved={handleStockSaved}
       />
+
+      {previewImage &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image preview"
+            className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4 sm:p-8"
+            onClick={() => setPreviewImage(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImage(null)}
+              aria-label="Close image preview"
+              className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white/80 transition-colors hover:bg-black/70 hover:text-white"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <img
+              src={previewImage}
+              alt=""
+              className="max-h-full max-w-full rounded-md object-contain shadow-2xl"
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
