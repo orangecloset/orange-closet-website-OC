@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Search, ShoppingBag, ArrowLeft, ListFilter, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Search, ShoppingBag, ArrowLeft, ListFilter, Loader2, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import type { CmsProduct } from "../../data/store-types";
 import { randomString } from "../lib/utils";
-import { apiErrorMessage } from "../lib/api";
+import { apiErrorMessage, type SaleInput } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
 import { parsePrice, downloadReceiptPdf } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
 import { productColorCss } from "../../data/products";
-import { Badge, Button, Container, Header, Input, Label, MobileList, Modal, Select, SlideToConfirm } from "../components/ui";
+import { Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal, Select, SlideToConfirm } from "../components/ui";
 
 const PAGE_SIZE = 30;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -38,8 +38,34 @@ function totalStock(p: CmsProduct): number {
   );
 }
 
+type BatchLine = {
+  key: string;
+  product: CmsProduct;
+  colorIndex: number;
+  size: string;
+  quantity: number | "";
+  itemCode: string;
+};
+
+function createBatchLine(product: CmsProduct): BatchLine | null {
+  if (totalStock(product) <= 0) return null;
+  const firstInStock = product.colors.findIndex((c) =>
+    (c.sizes ?? []).some((vs) => vs.stock > 0)
+  );
+  const colorIndex = firstInStock >= 0 ? firstInStock : 0;
+  const sizes = product.colors[colorIndex]?.sizes ?? [];
+  return {
+    key: `${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    product,
+    colorIndex,
+    size: sizes.length === 1 ? sizes[0].size : "",
+    quantity: 1,
+    itemCode: product.itemCode ?? "",
+  };
+}
+
 export default function SoldPage() {
-  const { recordSale, settings, types } = useCms();
+  const { recordSale, recordBulkSale, settings, types } = useCms();
   const { showToast } = useToast();
 
   const [page, setPage] = useState(1);
@@ -61,6 +87,11 @@ export default function SoldPage() {
   const [recording, setRecording] = useState(false);
   const [sliderKey, setSliderKey] = useState(0);
 
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchLines, setBatchLines] = useState<BatchLine[]>([]);
+  const [showBatchConfirm, setShowBatchConfirm] = useState(false);
+
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
@@ -78,7 +109,7 @@ export default function SoldPage() {
     type: typeFilter,
     limit: PAGE_SIZE,
   });
-  const items = productsQuery.data?.data ?? [];
+  const items = useMemo(() => productsQuery.data?.data ?? [], [productsQuery.data]);
   const totalItems = productsQuery.data?.totalItems ?? 0;
   const totalPages = productsQuery.data?.totalPages ?? 1;
   const loading = productsQuery.isPending;
@@ -86,6 +117,17 @@ export default function SoldPage() {
   useEffect(() => {
     setPage(1);
   }, [availabilityFilter, typeFilter]);
+
+  useEffect(() => {
+    const currentIds = new Set(items.map((p) => p.id));
+    setSelectedIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (currentIds.has(id)) next.add(id);
+      }
+      return next.size === prev.size ? prev : next;
+    });
+  }, [items]);
 
   const reload = invalidateProducts;
 
@@ -133,6 +175,9 @@ export default function SoldPage() {
 
   const handleBack = () => {
     resetSaleForm();
+    setBatchMode(false);
+    setBatchLines([]);
+    setShowBatchConfirm(false);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -207,20 +252,226 @@ export default function SoldPage() {
     }
   };
 
+  const payloadQty = (value: number | "", stock: number) =>
+    Math.min(Math.max(1, value || 1), Math.max(1, stock));
+
+  const resetSharedSaleFields = () => {
+    setSoldDate(todayIso());
+    setPaymentMethod("Cash");
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerEmail("");
+  };
+
+  const selectableItems = items.filter((p) => totalStock(p) > 0);
+  const allPageSelected =
+    selectableItems.length > 0 &&
+    selectableItems.every((p) => selectedIds.has(p.id));
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (allPageSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        selectableItems.forEach((p) => next.delete(p.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        selectableItems.forEach((p) => next.add(p.id));
+        return next;
+      });
+    }
+  };
+
+  const startBatch = () => {
+    const lines = items
+      .filter((p) => selectedIds.has(p.id))
+      .map((p) => createBatchLine(p))
+      .filter((line): line is BatchLine => line !== null);
+    if (lines.length === 0) {
+      showToast("Selected products are out of stock.", false, "error");
+      return;
+    }
+    resetSharedSaleFields();
+    setQuery("");
+    setBatchLines(lines);
+    setSelectedIds(new Set());
+    setBatchMode(true);
+  };
+
+  const addBatchProduct = (p: CmsProduct) => {
+    const line = createBatchLine(p);
+    if (!line) {
+      showToast(`${p.name} is out of stock.`, false, "error");
+      return;
+    }
+    setBatchLines((prev) => [...prev, line]);
+    setQuery("");
+  };
+
+  const removeBatchLine = (key: string) => {
+    setBatchLines((prev) => prev.filter((line) => line.key !== key));
+  };
+
+  const updateBatchLine = (key: string, patch: Partial<BatchLine>) => {
+    setBatchLines((prev) =>
+      prev.map((line) => (line.key === key ? { ...line, ...patch } : line))
+    );
+  };
+
+  const selectBatchColor = (key: string, nextColorIndex: number) => {
+    setBatchLines((prev) =>
+      prev.map((line) => {
+        if (line.key !== key) return line;
+        const nextSizes = line.product.colors[nextColorIndex]?.sizes ?? [];
+        const nextSize =
+          nextSizes.length === 1
+            ? nextSizes[0].size
+            : nextSizes.some((s) => s.size === line.size)
+              ? line.size
+              : "";
+        return { ...line, colorIndex: nextColorIndex, size: nextSize, quantity: 1 };
+      })
+    );
+  };
+
+  const batchTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const line of batchLines) {
+      const color = line.product.colors[line.colorIndex];
+      const variant = color?.sizes?.find((vs) => vs.size === line.size);
+      if (!color || !variant) continue;
+      const key = `${line.product.id}::${color.name}::${variant.size}`;
+      totals.set(key, (totals.get(key) ?? 0) + Math.max(1, line.quantity || 1));
+    }
+    return totals;
+  }, [batchLines]);
+
+  const batchGrandTotal = useMemo(
+    () =>
+      batchLines.reduce(
+        (sum, line) =>
+          sum + parsePrice(line.product.price) * Math.max(1, line.quantity || 1),
+        0
+      ),
+    [batchLines]
+  );
+
+  const handleBatchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (batchLines.length === 0) {
+      showToast("Add at least one item to sell.", false, "error");
+      return;
+    }
+    for (const line of batchLines) {
+      const color = line.product.colors[line.colorIndex];
+      const variant = color?.sizes?.find((vs) => vs.size === line.size);
+      if (!color || !variant) {
+        showToast(`Select a size for ${line.product.name}.`, false, "error");
+        return;
+      }
+      if (variant.stock <= 0) {
+        showToast(
+          `${line.product.name} — ${color.name} / ${variant.size} is out of stock.`,
+          false,
+          "error"
+        );
+        return;
+      }
+      const totalForKey =
+        batchTotals.get(`${line.product.id}::${color.name}::${variant.size}`) ?? 0;
+      if (totalForKey > variant.stock) {
+        showToast(
+          `Only ${variant.stock} in stock for ${color.name} / ${variant.size}.`,
+          false,
+          "error"
+        );
+        return;
+      }
+    }
+    setShowBatchConfirm(true);
+  };
+
+  const finalizeBatchSale = async () => {
+    if (batchLines.length === 0) return;
+    setRecording(true);
+    try {
+      const soldAt = new Date(`${soldDate}T12:00:00`).toISOString();
+      const soldBy = getCmsSession()?.user?.name;
+      const inputs: SaleInput[] = batchLines.map((line) => {
+        const color = line.product.colors[line.colorIndex];
+        const variant = color?.sizes?.find((vs) => vs.size === line.size);
+        return {
+          id: `rs-${randomString(8)}`,
+          productId: line.product.id,
+          productName: line.product.name,
+          productImage: color?.images[0] || undefined,
+          colorName: color?.name ?? "",
+          size: variant?.size ?? line.size,
+          quantity: payloadQty(line.quantity, variant?.stock ?? 1),
+          price: line.product.price,
+          soldAt,
+          soldBy,
+          paymentMethod,
+          customerName: customerName.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          customerEmail: customerEmail.trim() || undefined,
+          itemCode: line.itemCode.trim() || undefined,
+        };
+      });
+      const created = await recordBulkSale(inputs);
+      showToast(
+        `${created.length} sale${created.length === 1 ? "" : "s"} recorded — stock updated.`
+      );
+      setShowBatchConfirm(false);
+      setBatchMode(false);
+      setBatchLines([]);
+      resetSharedSaleFields();
+      reload();
+    } catch (err) {
+      console.error("[cms] failed to record bulk sales", err);
+      showToast(
+        apiErrorMessage(
+          err,
+          "Couldn't record the sales. Please try again. (SLL_02)"
+        ),
+        false,
+        "error"
+      );
+      setSliderKey((k) => k + 1);
+    } finally {
+      setRecording(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-y-3">
       <Header
         title="Sell"
-        subtitle="Search the sold item and deduct it from stock."
+        subtitle={
+          batchMode
+            ? "Record multiple sales in one go."
+            : "Search the sold item and deduct it from stock."
+        }
         actions={
           <>
-            {!product && (
+            {!product && !batchMode && (
               <Button variant="secondary" size="header" className="w-full sm:w-36" onClick={cycleAvailability}>
                 <ListFilter className="h-4 w-4 shrink-0" />
                 {AVAILABILITY_FILTERS.find((f) => f.key === availabilityFilter)?.label}
               </Button>
             )}
-            {product && (
+            {(product || batchMode) && (
               <Button variant="secondary" size="header" onClick={handleBack}>
                 <ArrowLeft className="h-4 w-4" />
                 Back
@@ -231,7 +482,7 @@ export default function SoldPage() {
       />
 
       <Container>
-        {!product ? (
+        {!product && !batchMode ? (
           <>
             <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-4 sm:px-6 lg:flex-row lg:items-center">
               <div className="relative z-20 flex-1">
@@ -293,10 +544,29 @@ export default function SoldPage() {
               </div>
             </div>
 
+            {selectedIds.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 sm:px-6">
+                <span className="text-sm text-[var(--fg-muted)]">{selectedIds.size} selected</span>
+                <Button variant="primary" size="small" onClick={startBatch}>
+                  Sell selected
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => setSelectedIds(new Set())}>
+                  Clear
+                </Button>
+              </div>
+            )}
+
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[640px] text-left">
                 <thead>
                   <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
+                    <th className="w-10 py-2.5 pl-6 pr-0">
+                      <Checkbox
+                        checked={allPageSelected}
+                        onChange={toggleSelectAll}
+                        disabled={selectableItems.length === 0}
+                      />
+                    </th>
                     <th className="px-6 py-2.5 font-medium">Product</th>
                     <th className="w-32 px-6 py-2.5 font-medium">Price</th>
                     <th className="w-28 px-6 py-2.5 font-medium">Stock</th>
@@ -305,25 +575,36 @@ export default function SoldPage() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={3} className="px-6 py-12 text-center">
+                      <td colSpan={4} className="px-6 py-12 text-center">
                         <Loader2 className="mx-auto h-5 w-5 animate-spin text-[var(--fg-muted)]" />
                       </td>
                     </tr>
                   ) : items.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">
+                      <td colSpan={4} className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">
                         No products found
                       </td>
                     </tr>
                   ) : (
                     items.map((p) => {
                       const thumb = p.colors[0]?.images[0];
+                      const outOfStock = totalStock(p) <= 0;
                       return (
                          <tr
                            key={p.id}
                            onClick={() => handleSelect(p)}
-                          className="cursor-pointer border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
+                          className={`cursor-pointer border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)] ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}
                         >
+                          <td
+                            className="w-10 py-3 pl-6 pr-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Checkbox
+                              checked={selectedIds.has(p.id)}
+                              onChange={() => toggleSelect(p.id)}
+                              disabled={outOfStock}
+                            />
+                          </td>
                           <td className="px-6 py-3">
                             <div className="flex items-center gap-3">
                               {thumb ? (
@@ -350,6 +631,13 @@ export default function SoldPage() {
               </table>
             </div>
 
+            {!loading && selectableItems.length > 0 && (
+              <div className="flex items-center justify-between px-4 py-2.5 md:hidden">
+                <Checkbox checked={allPageSelected} onChange={toggleSelectAll} label="Select all" />
+                <span className="text-xs text-[var(--fg-muted)]">{items.length} on this page</span>
+              </div>
+            )}
+
             <MobileList>
               {loading && (
                 <div className="flex justify-center px-4 py-12">
@@ -361,31 +649,42 @@ export default function SoldPage() {
               )}
               {items.map((p) => {
                 const thumb = p.colors[0]?.images[0];
+                const outOfStock = totalStock(p) <= 0;
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
-                    onClick={() => handleSelect(p)}
-                    className="flex w-full items-center gap-3 p-4 text-left transition-colors active:bg-[var(--bg-subtle-hover)]"
+                    className={`flex w-full items-center gap-3 p-4 transition-colors ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}
                   >
-                    {thumb ? (
-                      <img
-                        src={thumb}
-                        alt=""
-                        className="h-12 w-12 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
-                      />
-                    ) : (
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
-                        <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                    <Checkbox
+                      checked={selectedIds.has(p.id)}
+                      onChange={() => toggleSelect(p.id)}
+                      disabled={outOfStock}
+                      className="shrink-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(p)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left transition-colors active:opacity-70"
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt=""
+                          className="h-12 w-12 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
+                          <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</p>
+                        <p className="text-xs text-[var(--fg-muted)]">{p.price}</p>
                       </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</p>
-                      <p className="text-xs text-[var(--fg-muted)]">{p.price}</p>
-                    </div>
-                    {stockBadge(totalStock(p))}
-                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-disabled)]" />
-                  </button>
+                      {stockBadge(totalStock(p))}
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-disabled)]" />
+                    </button>
+                  </div>
                 );
               })}
             </MobileList>
@@ -420,7 +719,323 @@ export default function SoldPage() {
               </div>
             </div>
           </>
-        ) : (
+        ) : batchMode ? (
+          <>
+            <form
+              id="batch-sell-form"
+              onSubmit={handleBatchSubmit}
+              className="flex flex-col gap-6 p-4 pb-28 sm:p-6 md:pb-6"
+            >
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-[var(--fg-base)]">
+                    Items{" "}
+                    <span className="text-[var(--fg-muted)]">({batchLines.length})</span>
+                  </p>
+                </div>
+                <div className="relative z-20">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
+                  <Input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setQuery("");
+                    }}
+                    placeholder="Add another product..."
+                    className="pl-8"
+                  />
+                  {query.trim() && (
+                    <div className="absolute left-0 right-0 top-full mt-1 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-[var(--elevation-flyout)]">
+                      {suggestions.length > 0 ? (
+                        suggestions.map((p) => {
+                          const thumb = p.colors[0]?.images[0];
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => addBatchProduct(p)}
+                              className="flex w-full items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
+                            >
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt=""
+                                  className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
+                                  <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                                </div>
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
+                                <span className="block truncate text-xs text-[var(--fg-muted)]">{p.price}</span>
+                              </span>
+                              {stockBadge(totalStock(p))}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <p className="px-3 py-2.5 text-sm text-[var(--fg-muted)]">No products found</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {batchLines.length === 0 ? (
+                <p className="rounded-md border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center text-sm text-[var(--fg-muted)]">
+                  No items yet. Search above to add products.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {batchLines.map((line) => {
+                    const color = line.product.colors[line.colorIndex];
+                    const sizes = color?.sizes ?? [];
+                    const hasSizeVariety = sizes.length > 1;
+                    const variant = sizes.find((vs) => vs.size === line.size);
+                    const sizeStock = variant?.stock ?? 0;
+                    const lineQty = Math.max(1, line.quantity || 1);
+                    const colorStock = sizes.reduce((s, vs) => s + vs.stock, 0);
+                    const variantKey =
+                      color && variant
+                        ? `${line.product.id}::${color.name}::${variant.size}`
+                        : "";
+                    const totalForKey = variantKey ? batchTotals.get(variantKey) ?? 0 : 0;
+                    const overStock = !!variant && totalForKey > variant.stock;
+                    return (
+                      <div
+                        key={line.key}
+                        className="rounded-md border border-[var(--border-subtle)] p-4"
+                      >
+                        <div className="flex items-start gap-3">
+                          {color?.images[0] ? (
+                            <img
+                              src={color.images[0]}
+                              alt=""
+                              className="h-14 w-14 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
+                            />
+                          ) : (
+                            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
+                              <ShoppingBag className="h-5 w-5 text-[var(--fg-disabled)]" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <h3 className="truncate text-sm font-medium text-[var(--fg-base)]">{line.product.name}</h3>
+                            <p className="text-xs text-[var(--fg-muted)]">{line.product.price}</p>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="small"
+                            aria-label={`Remove ${line.product.name}`}
+                            onClick={() => removeBatchLine(line.key)}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+
+                        <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+                          <p className="mb-2.5 text-sm font-medium text-[var(--fg-base)]">Colour</p>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {line.product.colors.map((c, i) => {
+                              const cStock = (c.sizes ?? []).reduce((s, vs) => s + vs.stock, 0);
+                              const empty = cStock <= 0;
+                              return (
+                                <button
+                                  key={c.name}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!empty) selectBatchColor(line.key, i);
+                                  }}
+                                  disabled={empty}
+                                  title={`${c.name} — ${cStock} in stock`}
+                                  className={`h-8 w-8 rounded-full border transition-all ${
+                                    empty
+                                      ? "cursor-not-allowed border-[var(--border-subtle)] opacity-40"
+                                      : i === line.colorIndex
+                                        ? "border-[var(--fg-base)] ring-1 ring-[var(--fg-base)] ring-offset-2"
+                                        : "border-[var(--border-base)] hover:border-[var(--fg-base)]"
+                                  }`}
+                                  style={{ background: productColorCss(c) }}
+                                />
+                              );
+                            })}
+                          </div>
+                          {color && (
+                            <p className="mt-2 text-xs text-[var(--fg-muted)]">
+                              {color.name}: {colorStock} in stock
+                            </p>
+                          )}
+                        </div>
+
+                        {color && hasSizeVariety && (
+                          <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+                            <p className="mb-2.5 text-sm font-medium text-[var(--fg-base)]">
+                              Size{line.size ? `: ${line.size}` : ""}
+                            </p>
+                            <div className="flex flex-wrap gap-2.5">
+                              {sizes.map((vs) => {
+                                const out = vs.stock <= 0;
+                                const selected = vs.size === line.size;
+                                return (
+                                  <button
+                                    key={vs.size}
+                                    type="button"
+                                    onClick={() => {
+                                      if (!out) {
+                                        updateBatchLine(line.key, { size: vs.size, quantity: 1 });
+                                      }
+                                    }}
+                                    disabled={out}
+                                    title={out ? "Sold out" : `${vs.stock} in stock`}
+                                    className={`min-w-[3.5rem] rounded-md border px-4 py-2.5 text-sm font-medium transition-all ${
+                                      out
+                                        ? "cursor-not-allowed border-[var(--border-subtle)] bg-[var(--bg-disabled)] text-[var(--fg-disabled)] line-through"
+                                        : selected
+                                          ? "border-[var(--fg-base)] bg-[var(--fg-base)] text-[var(--fg-on-color)]"
+                                          : "border-[var(--border-base)] hover:border-[var(--fg-base)]"
+                                    }`}
+                                  >
+                                    {vs.size}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {variant && (
+                          <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+                            <Label htmlFor={`batch-qty-${line.key}`}>Quantity Sold </Label>
+                            <Input
+                              id={`batch-qty-${line.key}`}
+                              type="number"
+                              min={1}
+                              max={sizeStock}
+                              value={line.quantity}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                updateBatchLine(line.key, {
+                                  quantity: v === "" ? "" : Number(v),
+                                });
+                              }}
+                              className="mt-1.5 w-full sm:w-40"
+                            />
+                            <p
+                              className={`mt-1.5 text-xs ${
+                                overStock
+                                  ? "text-[var(--fg-error)]"
+                                  : "text-[var(--fg-muted)]"
+                              }`}
+                            >
+                              Current stock: {sizeStock} → {Math.max(0, sizeStock - lineQty)}
+                              {overStock ? ` (only ${variant.stock} available)` : ""}
+                            </p>
+                            <div className="mt-3">
+                              <Label htmlFor={`batch-item-code-${line.key}`}>Item Code</Label>
+                              <Input
+                                id={`batch-item-code-${line.key}`}
+                                value={line.itemCode}
+                                maxLength={200}
+                                onChange={(e) =>
+                                  updateBatchLine(line.key, { itemCode: e.target.value })
+                                }
+                                placeholder="oc#213889798123"
+                                className="mt-1.5 w-full sm:w-72"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="border-t border-[var(--border-subtle)] pt-4">
+                <Label htmlFor="batch-sell-date">Date Sold </Label>
+                <Input
+                  id="batch-sell-date"
+                  type="date"
+                  value={soldDate}
+                  max={todayIso()}
+                  onChange={(e) => setSoldDate(e.target.value)}
+                  required
+                  className="mt-1.5 w-full sm:w-52"
+                />
+              </div>
+
+              <div className="border-t border-[var(--border-subtle)] pt-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="batch-sell-payment">Payment Method *</Label>
+                    <Select
+                      id="batch-sell-payment"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value)}
+                      className="mt-1.5"
+                    >
+                      <option value="Cash">Cash</option>
+                      <option value="GCash">GCash</option>
+                      <option value="Bank Transfer">Bank Transfer</option>
+                      <option value="Other">Other</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="batch-sell-customer-name">Customer Name</Label>
+                    <Input
+                      id="batch-sell-customer-name"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Walk-in customer"
+                      className="mt-1.5"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="batch-sell-customer-phone">Contact Number</Label>
+                    <Input
+                      id="batch-sell-customer-phone"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="09XX XXX XXXX"
+                      className="mt-1.5"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="batch-sell-customer-email">Customer Email</Label>
+                    <Input
+                      id="batch-sell-customer-email"
+                      type="email"
+                      value={customerEmail}
+                      onChange={(e) => setCustomerEmail(e.target.value)}
+                      placeholder="customer@example.com"
+                      className="mt-1.5"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="hidden border-t border-[var(--border-subtle)] pt-5 md:block">
+                <div className="flex items-center justify-end gap-4">
+                  <p className="text-sm text-[var(--fg-muted)]">
+                    Total:{" "}
+                    <span className="font-medium text-[var(--fg-base)]">
+                      ₱{batchGrandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    </span>
+                  </p>
+                  <Button
+                    variant="primary"
+                    size="base"
+                    type="submit"
+                    disabled={batchLines.length === 0}
+                  >
+                    Record Sale{batchLines.length === 1 ? "" : "s"}
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </>
+        ) : product ? (
           <form
             id="sell-form"
             onSubmit={handleSubmit}
@@ -633,7 +1248,7 @@ export default function SoldPage() {
               </div>
             </div>
           </form>
-          )}
+          ) : null}
       </Container>
 
       {product && (
@@ -652,6 +1267,28 @@ export default function SoldPage() {
             disabled={!activeVariant || sizeStock <= 0}
           >
             Record Sale
+          </Button>
+        </div>
+      )}
+
+      {batchMode && (
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-[var(--border-base)] bg-[var(--bg-base)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[var(--elevation-flyout)] md:hidden">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] uppercase tracking-wide text-[var(--fg-muted)]">
+              Total · {batchLines.length} item{batchLines.length === 1 ? "" : "s"}
+            </p>
+            <p className="truncate text-sm font-medium text-[var(--fg-base)]">
+              ₱{batchGrandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="base"
+            type="submit"
+            form="batch-sell-form"
+            disabled={batchLines.length === 0}
+          >
+            Record Sale{batchLines.length === 1 ? "" : "s"}
           </Button>
         </div>
       )}
@@ -733,6 +1370,109 @@ export default function SoldPage() {
               <div className="flex justify-between gap-4">
                 <dt className="text-[var(--fg-muted)]">Item code</dt>
                 <dd className="text-[var(--fg-base)]">{itemCode.trim()}</dd>
+              </div>
+            )}
+          </dl>
+        </Modal>
+      )}
+
+      {batchMode && batchLines.length > 0 && (
+        <Modal
+          open={showBatchConfirm}
+          onClose={() => {
+            if (!recording) setShowBatchConfirm(false);
+          }}
+          title={`Confirm ${batchLines.length} sale${batchLines.length === 1 ? "" : "s"}?`}
+          description="This will deduct stock from each item and record the sales permanently."
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={() => setShowBatchConfirm(false)}
+                disabled={recording}
+              >
+                Cancel
+              </Button>
+              <SlideToConfirm
+                key={`batch-${sliderKey}`}
+                onConfirm={() => finalizeBatchSale()}
+                disabled={recording}
+                label="Slide to confirm sale"
+                confirmedLabel="Sale recorded"
+                className="min-w-0 flex-1"
+              />
+            </>
+          }
+        >
+          <p className="mb-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--fg-muted)]">
+            Confirming will record {batchLines.length} sale{batchLines.length === 1 ? "" : "s"} and update stock.
+          </p>
+          <div className="flex flex-col divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)]">
+            {batchLines.map((line) => {
+              const color = line.product.colors[line.colorIndex];
+              const variant = color?.sizes?.find((vs) => vs.size === line.size);
+              const lineQty = Math.max(1, line.quantity || 1);
+              const total = parsePrice(line.product.price) * lineQty;
+              return (
+                <div key={line.key} className="flex items-center gap-3 py-2.5">
+                  {color?.images[0] ? (
+                    <img
+                      src={color.images[0]}
+                      alt=""
+                      className="h-12 w-12 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
+                      <ShoppingBag className="h-5 w-5 text-[var(--fg-disabled)]" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-[var(--fg-base)]">{line.product.name}</p>
+                    <p className="text-xs text-[var(--fg-muted)]">
+                      {color?.name} · {variant?.size ?? line.size} · ×{lineQty}
+                    </p>
+                  </div>
+                  <span className="ml-auto whitespace-nowrap text-sm font-medium text-[var(--fg-base)]">
+                    ₱{total.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-4 text-sm">
+            <span className="text-[var(--fg-muted)]">
+              Total ({batchLines.length} item{batchLines.length === 1 ? "" : "s"})
+            </span>
+            <span className="font-medium text-[var(--fg-base)]">
+              ₱{batchGrandTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+            </span>
+          </div>
+          <dl className="mt-3 flex flex-col gap-1.5 text-[13px]">
+            <div className="flex justify-between gap-4">
+              <dt className="text-[var(--fg-muted)]">Date sold</dt>
+              <dd className="text-[var(--fg-base)]">{soldDate}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-[var(--fg-muted)]">Payment method</dt>
+              <dd className="text-[var(--fg-base)]">{paymentMethod}</dd>
+            </div>
+            {customerName.trim() && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-[var(--fg-muted)]">Customer</dt>
+                <dd className="text-[var(--fg-base)]">{customerName.trim()}</dd>
+              </div>
+            )}
+            {customerPhone.trim() && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-[var(--fg-muted)]">Contact no.</dt>
+                <dd className="text-[var(--fg-base)]">{customerPhone.trim()}</dd>
+              </div>
+            )}
+            {customerEmail.trim() && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-[var(--fg-muted)]">Email</dt>
+                <dd className="text-[var(--fg-base)]">{customerEmail.trim()}</dd>
               </div>
             )}
           </dl>

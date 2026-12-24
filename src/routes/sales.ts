@@ -1,9 +1,10 @@
 import { Hono } from "hono";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
 import { flattenStock, insertMovements, resolveChangedBy } from "../lib/stock-movements.js";
+import type { MovementInput } from "../lib/stock-movements.js";
 import type { Env } from "../env.js";
 
 type SaleRow = typeof schema.sales.$inferSelect;
@@ -362,6 +363,205 @@ app.post("/", async (c) => {
   ]);
 
   return c.json(toApiSale(row), 201);
+});
+
+app.post("/bulk", async (c) => {
+  const rl = await rateLimit(c.env, c.req.raw.headers, {
+    key: "sales-bulk-create",
+    limit: 20,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return c.json({ error: "Too many requests. Please try again later." }, 429);
+  }
+
+  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req.json<{
+    items?: Array<{
+      id?: string;
+      productId?: string;
+      productName?: string;
+      productImage?: string;
+      colorName?: string;
+      size?: string;
+      quantity?: number;
+      price?: string;
+      soldAt?: string;
+      soldBy?: string;
+      paymentMethod?: string;
+      customerName?: string;
+      customerPhone?: string;
+      customerEmail?: string;
+      itemCode?: string;
+    }>;
+  }>();
+
+  const items = body?.items;
+  if (!Array.isArray(items) || items.length === 0) {
+    return c.json({ error: "Missing sale items" }, 400);
+  }
+  if (items.length > 50) {
+    return c.json({ error: "Too many items in one batch (max 50)." }, 400);
+  }
+
+  const seenIds = new Set<string>();
+  for (const item of items) {
+    if (
+      !item?.id ||
+      !item?.productId ||
+      !item?.productName ||
+      !item?.colorName ||
+      !item?.size ||
+      !item?.quantity ||
+      !item?.price
+    ) {
+      return c.json({ error: "Missing sale fields" }, 400);
+    }
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      return c.json({ error: "Quantity must be a positive integer" }, 400);
+    }
+    if (seenIds.has(item.id)) {
+      return c.json({ error: "Duplicate sale id in batch" }, 400);
+    }
+    seenIds.add(item.id);
+    if (item.soldAt !== undefined && item.soldAt !== null && item.soldAt !== "") {
+      if (Number.isNaN(new Date(item.soldAt).getTime())) {
+        return c.json({ error: "Invalid soldAt date" }, 400);
+      }
+    }
+  }
+
+  const db = getDb(c.env);
+  const productIds = Array.from(new Set(items.map((item) => item.productId!)));
+  const productRows = await db
+    .select({
+      id: schema.products.id,
+      name: schema.products.name,
+      colors: schema.products.colors,
+      sections: schema.products.sections,
+    })
+    .from(schema.products)
+    .where(inArray(schema.products.id, productIds));
+  const productMap = new Map(productRows.map((row) => [row.id, row]));
+
+  const stockByProduct = new Map<string, Map<string, number>>();
+  const requestedByVariant = new Map<string, number>();
+  for (const item of items) {
+    const productRow = productMap.get(item.productId!);
+    if (!productRow) {
+      return c.json({ error: `Product not found: ${item.productName}` }, 404);
+    }
+    let stock = stockByProduct.get(productRow.id);
+    if (!stock) {
+      stock = flattenStock(productRow.colors);
+      stockByProduct.set(productRow.id, stock);
+    }
+    const variantKey = `${item.colorName}::${item.size}`;
+    const available = stock.get(variantKey) ?? 0;
+    const requestKey = `${productRow.id}::${variantKey}`;
+    const totalRequested = (requestedByVariant.get(requestKey) ?? 0) + item.quantity!;
+    requestedByVariant.set(requestKey, totalRequested);
+    if (totalRequested > available) {
+      return c.json(
+        {
+          error: `Only ${available} unit${available === 1 ? "" : "s"} in stock for ${item.colorName} / ${item.size}.`,
+        },
+        400
+      );
+    }
+  }
+
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  const fallbackChangedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
+
+  const runningStock = new Map<string, Map<string, number>>();
+  for (const [productId, stock] of stockByProduct) {
+    runningStock.set(productId, new Map(stock));
+  }
+
+  const createdRows: SaleRow[] = [];
+  const movements: MovementInput[] = [];
+
+  for (const item of items) {
+    let soldAt: Date | null = null;
+    if (item.soldAt !== undefined && item.soldAt !== null && item.soldAt !== "") {
+      soldAt = new Date(item.soldAt);
+    }
+
+    const productRow = productMap.get(item.productId!)!;
+    const stock = runningStock.get(item.productId!)!;
+    const variantKey = `${item.colorName}::${item.size}`;
+    const prevStock = stock.get(variantKey) ?? 0;
+
+    const [row] = await db
+      .insert(schema.sales)
+      .values({
+        id: item.id!,
+        receiptNo: sql`'RCPT-' || lpad(((select coalesce(max(nullif(regexp_replace(receipt_no, '[^0-9]', '', 'g'), '')::int), 0) from ${schema.sales}) + 1)::text, 4, '0')`,
+        productId: item.productId!,
+        productName: item.productName!,
+        productImage: optionalText(item.productImage, 2048),
+        productSections: (productRow.sections ?? []) as { title: string; body: string }[],
+        colorName: item.colorName!,
+        size: item.size!,
+        quantity: item.quantity!,
+        price: item.price!,
+        soldAt,
+        soldBy: optionalText(item.soldBy),
+        paymentMethod: optionalText(item.paymentMethod),
+        customerName: optionalText(item.customerName),
+        customerPhone: optionalText(item.customerPhone),
+        customerEmail: optionalText(item.customerEmail),
+        itemCode: optionalText(item.itemCode),
+      })
+      .returning();
+
+    await db.execute(sql`
+      update ${schema.products} set
+        colors = (
+          select coalesce(jsonb_agg(
+            case when c->>'name' = ${item.colorName} then
+              jsonb_set(c, '{sizes}', (
+                select coalesce(jsonb_agg(
+                  case when s->>'size' = ${item.size} then
+                    jsonb_set(s, '{stock}', to_jsonb(greatest(0, (s->>'stock')::int - ${item.quantity})))
+                  else s end
+                  order by sord
+                ), '[]'::jsonb)
+                from jsonb_array_elements(c->'sizes') with ordinality as st(s, sord)
+              ))
+            else c end
+            order by cord
+          ), '[]'::jsonb)
+          from jsonb_array_elements(${schema.products.colors}) with ordinality as ct(c, cord)
+        ),
+        updated_at = now()
+      where id = ${item.productId}
+    `);
+
+    const newStock = Math.max(0, prevStock - item.quantity!);
+    stock.set(variantKey, newStock);
+    createdRows.push(row);
+    movements.push({
+      productId: item.productId!,
+      productName: item.productName!,
+      colorName: item.colorName!,
+      size: item.size!,
+      prevStock,
+      newStock,
+      kind: "sale",
+      reason: null,
+      changedBy: optionalText(item.soldBy) ?? fallbackChangedBy,
+      ref: row.receiptNo || null,
+    });
+  }
+
+  await insertMovements(c.env, movements);
+
+  return c.json({ data: createdRows.map(toApiSale), count: createdRows.length }, 201);
 });
 
 export default app;
