@@ -87,7 +87,7 @@ export default function SoldPage() {
   const [recording, setRecording] = useState(false);
   const [sliderKey, setSliderKey] = useState(0);
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedProducts, setSelectedProducts] = useState<Map<string, CmsProduct>>(new Map());
   const [batchMode, setBatchMode] = useState(false);
   const [batchLines, setBatchLines] = useState<BatchLine[]>([]);
   const [showBatchConfirm, setShowBatchConfirm] = useState(false);
@@ -118,14 +118,23 @@ export default function SoldPage() {
     setPage(1);
   }, [availabilityFilter, typeFilter]);
 
+  const selectedIds = useMemo(
+    () => new Set(selectedProducts.keys()),
+    [selectedProducts]
+  );
+
   useEffect(() => {
-    const currentIds = new Set(items.map((p) => p.id));
-    setSelectedIds((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (currentIds.has(id)) next.add(id);
+    setSelectedProducts((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Map(prev);
+      for (const p of items) {
+        if (next.has(p.id) && next.get(p.id) !== p) {
+          next.set(p.id, p);
+          changed = true;
+        }
       }
-      return next.size === prev.size ? prev : next;
+      return changed ? next : prev;
     });
   }, [items]);
 
@@ -268,34 +277,33 @@ export default function SoldPage() {
     selectableItems.length > 0 &&
     selectableItems.every((p) => selectedIds.has(p.id));
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+  const toggleSelect = (p: CmsProduct) => {
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      if (next.has(p.id)) next.delete(p.id);
+      else if (totalStock(p) > 0) next.set(p.id, p);
       return next;
     });
   };
 
   const toggleSelectAll = () => {
     if (allPageSelected) {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
+      setSelectedProducts((prev) => {
+        const next = new Map(prev);
         selectableItems.forEach((p) => next.delete(p.id));
         return next;
       });
     } else {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        selectableItems.forEach((p) => next.add(p.id));
+      setSelectedProducts((prev) => {
+        const next = new Map(prev);
+        selectableItems.forEach((p) => next.set(p.id, p));
         return next;
       });
     }
   };
 
   const startBatch = () => {
-    const lines = items
-      .filter((p) => selectedIds.has(p.id))
+    const lines = Array.from(selectedProducts.values())
       .map((p) => createBatchLine(p))
       .filter((line): line is BatchLine => line !== null);
     if (lines.length === 0) {
@@ -305,7 +313,7 @@ export default function SoldPage() {
     resetSharedSaleFields();
     setQuery("");
     setBatchLines(lines);
-    setSelectedIds(new Set());
+    setSelectedProducts(new Map());
     setBatchMode(true);
   };
 
@@ -497,37 +505,48 @@ export default function SoldPage() {
                   className="pl-8"
                 />
                 {query.trim() && (
-                  <div className="absolute left-0 right-0 top-full mt-1 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-[var(--elevation-flyout)]">
+                  <div className="max-h-[420px] overflow-y-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-[var(--elevation-flyout)] absolute left-0 right-0 top-full mt-1">
                     {suggestions.length > 0 ? (
                       suggestions.map((p) => {
                         const thumb = p.colors[0]?.images[0];
+                        const outOfStock = totalStock(p) <= 0;
                         return (
-                          <button
+                          <div
                             key={p.id}
-                            type="button"
-                            onClick={() => {
-                              handleSelect(p);
-                              setQuery("");
-                            }}
-                            className="flex w-full items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
+                            className={`flex w-full items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)] ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}
                           >
-                            {thumb ? (
-                              <img
-                                src={thumb}
-                                alt=""
-                                className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
-                              />
-                            ) : (
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
-                                <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
-                              </div>
-                            )}
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
-                              <span className="block truncate text-xs text-[var(--fg-muted)]">{p.price}</span>
-                            </span>
-                            {stockBadge(totalStock(p))}
-                          </button>
+                            <Checkbox
+                              checked={selectedIds.has(p.id)}
+                              onChange={() => toggleSelect(p)}
+                              disabled={outOfStock}
+                              className="shrink-0"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelect(p);
+                                setQuery("");
+                              }}
+                              className="flex min-w-0 flex-1 items-center gap-3 text-left transition-colors active:opacity-70"
+                            >
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt=""
+                                  className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
+                                  <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                                </div>
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
+                                <span className="block truncate text-xs text-[var(--fg-muted)]">{p.price}</span>
+                              </span>
+                              {stockBadge(totalStock(p))}
+                            </button>
+                          </div>
                         );
                       })
                     ) : (
@@ -544,15 +563,17 @@ export default function SoldPage() {
               </div>
             </div>
 
-            {selectedIds.size > 0 && (
-              <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 sm:px-6">
-                <span className="text-sm text-[var(--fg-muted)]">{selectedIds.size} selected</span>
-                <Button variant="primary" size="small" onClick={startBatch}>
-                  Sell selected
-                </Button>
-                <Button variant="ghost" size="small" onClick={() => setSelectedIds(new Set())}>
-                  Clear
-                </Button>
+            {selectedProducts.size > 0 && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 sm:px-6">
+                <span className="text-sm text-[var(--fg-muted)]">{selectedProducts.size} selected</span>
+                <div className="flex items-center gap-3">
+                  <Button variant="primary" size="small" onClick={startBatch}>
+                    Sell selected
+                  </Button>
+                  <Button variant="secondary" size="small" onClick={() => setSelectedProducts(new Map())}>
+                    Clear
+                  </Button>
+                </div>
               </div>
             )}
 
@@ -601,7 +622,7 @@ export default function SoldPage() {
                           >
                             <Checkbox
                               checked={selectedIds.has(p.id)}
-                              onChange={() => toggleSelect(p.id)}
+                              onChange={() => toggleSelect(p)}
                               disabled={outOfStock}
                             />
                           </td>
@@ -657,7 +678,7 @@ export default function SoldPage() {
                   >
                     <Checkbox
                       checked={selectedIds.has(p.id)}
-                      onChange={() => toggleSelect(p.id)}
+                      onChange={() => toggleSelect(p)}
                       disabled={outOfStock}
                       className="shrink-0"
                     />
