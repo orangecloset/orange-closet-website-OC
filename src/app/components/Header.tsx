@@ -687,7 +687,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                   >
                     <ShoppingBag className="w-5 h-5" strokeWidth={1.5} />
                     {bagHasItems && (
-                      <span className="absolute right-0 top-0 w-1.5 h-1.5 rounded-full bg-black" />
+                      <span className="absolute -right-0.5 -top-0.5 w-1.5 h-1.5 rounded-full bg-black" />
                     )}
                   </Link>
                 )}
