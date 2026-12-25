@@ -451,6 +451,15 @@ export default function SoldPage() {
     setPage(1);
   }, [categoryFilter, typeFilter]);
 
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleChange = () => {
+      if (mq.matches) setMobileTicketOpen(false);
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
   const resetSaleFields = () => {
     setSoldDate(todayIso());
     setPaymentMethod("Cash");
