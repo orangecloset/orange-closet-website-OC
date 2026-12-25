@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
@@ -111,8 +112,43 @@ export function RichTextEditor({
   const lastHtml = useRef(value);
   const isInline = variant === "inline";
   const [openMenu, setOpenMenu] = useState<"heading" | "table" | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; left: number }>({
+    left: 0,
+  });
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const headingMenuRef = useRef<HTMLDivElement>(null);
   const tableMenuRef = useRef<HTMLDivElement>(null);
+  const menuPopRef = useRef<HTMLDivElement>(null);
+
+  const placeMenu = useCallback(
+    (trigger: HTMLElement, menu: "heading" | "table", target: HTMLElement) => {
+      const r = trigger.getBoundingClientRect();
+      const estimated =
+        menu === "table" ? 200 : (headingLevels.length + 1) * 32 + 8;
+      const openUp =
+        r.bottom + 4 + estimated > window.innerHeight - 8 &&
+        r.top - 4 - estimated >= 8;
+      setMenuPos(
+        openUp
+          ? { bottom: window.innerHeight - r.top + 4, left: r.left }
+          : { top: r.bottom + 4, left: r.left }
+      );
+      setPortalTarget(target);
+      setOpenMenu(menu);
+    },
+    [headingLevels.length]
+  );
+
+  const toggleMenu = (menu: "heading" | "table") => {
+    if (openMenu === menu) {
+      setOpenMenu(null);
+      return;
+    }
+    const trigger = (menu === "heading" ? headingMenuRef : tableMenuRef).current;
+    if (!trigger) return;
+    const target = (trigger.closest(".cms-admin") as HTMLElement) ?? document.body;
+    placeMenu(trigger, menu, target);
+  };
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -176,15 +212,33 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!openMenu) return;
-    const activeRef = openMenu === "heading" ? headingMenuRef : tableMenuRef;
+    const triggerRef = openMenu === "heading" ? headingMenuRef : tableMenuRef;
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      const target = portalTarget;
+      if (!trigger || !target) return;
+      placeMenu(trigger, openMenu, target);
+    };
     const handlePointerDown = (event: MouseEvent) => {
-      if (activeRef.current && !activeRef.current.contains(event.target as Node)) {
-        setOpenMenu(null);
-      }
+      const target = event.target as Node;
+      if (triggerRef.current?.contains(target)) return;
+      if (menuPopRef.current?.contains(target)) return;
+      setOpenMenu(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenu(null);
     };
     document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [openMenu]);
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("scroll", updatePosition, true);
+    window.addEventListener("resize", updatePosition);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("scroll", updatePosition, true);
+      window.removeEventListener("resize", updatePosition);
+    };
+  }, [openMenu, portalTarget, placeMenu]);
 
   const state = useEditorState({
     editor,
@@ -250,7 +304,7 @@ export function RichTextEditor({
                 aria-haspopup="menu"
                 aria-expanded={openMenu === "heading"}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setOpenMenu(openMenu === "heading" ? null : "heading")}
+                onClick={() => toggleMenu("heading")}
                 className={cn(
                   "inline-flex h-7 items-center gap-1 rounded px-1.5 text-[13px] text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]",
                   state.activeHeading && "text-[var(--fg-base)]"
@@ -259,29 +313,6 @@ export function RichTextEditor({
                 <Heading className="h-3.5 w-3.5" />
                 <ChevronDown className="h-3 w-3" />
               </button>
-
-              {openMenu === "heading" && (
-                <div
-                  role="menu"
-                  className="absolute left-0 top-full z-30 mt-1 w-40 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-1 shadow-[var(--elevation-flyout)]"
-                >
-                  <MenuItem
-                    onClick={() => runCommand(() => editor.chain().focus().setParagraph().run())}
-                  >
-                    Paragraph
-                  </MenuItem>
-                  {headingLevels.map((level) => (
-                    <MenuItem
-                      key={level}
-                      onClick={() =>
-                        runCommand(() => editor.chain().focus().toggleHeading({ level }).run())
-                      }
-                    >
-                      Heading {level}
-                    </MenuItem>
-                  ))}
-                </div>
-              )}
             </div>
 
             <Separator />
@@ -311,7 +342,7 @@ export function RichTextEditor({
                 aria-haspopup="menu"
                 aria-expanded={openMenu === "table"}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setOpenMenu(openMenu === "table" ? null : "table")}
+                onClick={() => toggleMenu("table")}
                 className={cn(
                   "inline-flex h-7 items-center gap-1 rounded px-1.5 text-[13px] text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]",
                   state.inTable && "text-[var(--fg-base)]"
@@ -321,54 +352,6 @@ export function RichTextEditor({
                 <span>Table</span>
                 <ChevronDown className="h-3 w-3" />
               </button>
-
-              {openMenu === "table" && (
-                <div
-                  role="menu"
-                  className="absolute left-0 top-full z-30 mt-1 w-52 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-1 shadow-[var(--elevation-flyout)]"
-                >
-                  <MenuItem
-                    onClick={() =>
-                      runCommand(() =>
-                        editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: false }).run()
-                      )
-                    }
-                  >
-                    Insert 3 × 2 table
-                  </MenuItem>
-                  <MenuItem
-                    disabled={!state.inTable}
-                    onClick={() => runCommand(() => editor.chain().focus().addRowAfter().run())}
-                  >
-                    Add row below
-                  </MenuItem>
-                  <MenuItem
-                    disabled={!state.inTable}
-                    onClick={() => runCommand(() => editor.chain().focus().addColumnAfter().run())}
-                  >
-                    Add column to the right
-                  </MenuItem>
-                  <MenuItem
-                    disabled={!state.inTable}
-                    onClick={() => runCommand(() => editor.chain().focus().deleteRow().run())}
-                  >
-                    Delete row
-                  </MenuItem>
-                  <MenuItem
-                    disabled={!state.inTable}
-                    onClick={() => runCommand(() => editor.chain().focus().deleteColumn().run())}
-                  >
-                    Delete column
-                  </MenuItem>
-                  <MenuItem
-                    danger
-                    disabled={!state.inTable}
-                    onClick={() => runCommand(() => editor.chain().focus().deleteTable().run())}
-                  >
-                    Delete table
-                  </MenuItem>
-                </div>
-              )}
             </div>
 
             <Separator />
@@ -399,6 +382,84 @@ export function RichTextEditor({
           </span>
         )}
       </div>
+
+      {openMenu &&
+        portalTarget &&
+        createPortal(
+          <div
+            ref={menuPopRef}
+            role="menu"
+            className={cn(
+              "fixed z-[60] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-1 shadow-[var(--elevation-flyout)]",
+              openMenu === "heading" ? "w-40" : "w-52"
+            )}
+            style={menuPos}
+          >
+            {openMenu === "heading" ? (
+              <>
+                <MenuItem
+                  onClick={() => runCommand(() => editor.chain().focus().setParagraph().run())}
+                >
+                  Paragraph
+                </MenuItem>
+                {headingLevels.map((level) => (
+                  <MenuItem
+                    key={level}
+                    onClick={() =>
+                      runCommand(() => editor.chain().focus().toggleHeading({ level }).run())
+                    }
+                  >
+                    Heading {level}
+                  </MenuItem>
+                ))}
+              </>
+            ) : (
+              <>
+                <MenuItem
+                  onClick={() =>
+                    runCommand(() =>
+                      editor.chain().focus().insertTable({ rows: 1, cols: 2, withHeaderRow: false }).run()
+                    )
+                  }
+                >
+                  Insert 1 × 2 table
+                </MenuItem>
+                <MenuItem
+                  disabled={!state.inTable}
+                  onClick={() => runCommand(() => editor.chain().focus().addRowAfter().run())}
+                >
+                  Add row below
+                </MenuItem>
+                <MenuItem
+                  disabled={!state.inTable}
+                  onClick={() => runCommand(() => editor.chain().focus().addColumnAfter().run())}
+                >
+                  Add column to the right
+                </MenuItem>
+                <MenuItem
+                  disabled={!state.inTable}
+                  onClick={() => runCommand(() => editor.chain().focus().deleteRow().run())}
+                >
+                  Delete row
+                </MenuItem>
+                <MenuItem
+                  disabled={!state.inTable}
+                  onClick={() => runCommand(() => editor.chain().focus().deleteColumn().run())}
+                >
+                  Delete column
+                </MenuItem>
+                <MenuItem
+                  danger
+                  disabled={!state.inTable}
+                  onClick={() => runCommand(() => editor.chain().focus().deleteTable().run())}
+                >
+                  Delete table
+                </MenuItem>
+              </>
+            )}
+          </div>,
+          portalTarget
+        )}
     </div>
   );
 }

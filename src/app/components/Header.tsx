@@ -3,8 +3,11 @@ import { Link, useLocation } from "react-router-dom";
 import { Menu, X, Search, Share2, ChevronDown, ShoppingBag } from "lucide-react";
 import { TYPE_LABELS, primaryColor } from "../../data/products";
 import { useCatalog } from "../context/CatalogContext";
+import { useBag } from "../context/BagContext";
+import { getCatalogMode } from "../lib/access";
 import { splitNavItems } from "../lib/site-config";
 import ImageWithFallback from "./ImageWithFallback";
+import { getSocialIcon } from "./social-icons";
 
 function formatLabel(text: string): string {
   return text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -108,6 +111,8 @@ type HeaderProps = {
 
 export default function Header({ onShare, showShare = true }: HeaderProps) {
   const { products, types, settings } = useCatalog();
+  const { hasItems: bagHasItems } = useBag();
+  const isCustomer = getCatalogMode() === "share";
   const headerSubtitle = (settings.headerSubtitle ?? "").trim();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMenuClosing, setMobileMenuClosing] = useState(false);
@@ -122,6 +127,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
   const openTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const location = useLocation();
+  const isBagActive = location.pathname === "/shopping-bag";
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -366,11 +372,14 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
           >
 
             <button
-              className="lg:hidden p-1 text-black"
+              className="relative lg:hidden p-1 text-black"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label="Toggle menu"
             >
               <Menu className="w-5 h-5" />
+              {isCustomer && bagHasItems && (
+                <span className="absolute right-0.5 top-0.5 w-1.5 h-1.5 rounded-full bg-black" />
+              )}
             </button>
 
             <nav className="hidden lg:flex items-center text-[13px] uppercase tracking-wide shrink-0">
@@ -437,14 +446,30 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               >
                 <Search className="w-5 h-5" />
               </button>
-              {showShare && (
-                <button
-                  aria-label="Share"
-                  onClick={onShare}
-                  className="hidden sm:flex text-gray-500 hover:text-black transition-colors"
+              {isCustomer ? (
+                <Link
+                  to="/shopping-bag"
+                  aria-label="Shopping bag"
+                  aria-current={isBagActive ? "page" : undefined}
+                  className={`relative hidden lg:flex transition-colors ${
+                    isBagActive ? "text-black" : "text-gray-500 hover:text-black"
+                  }`}
                 >
-                  <Share2 className="w-5 h-5" />
-                </button>
+                  <ShoppingBag className="w-5 h-5" strokeWidth={1.5} />
+                  {bagHasItems && (
+                    <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
+                  )}
+                </Link>
+              ) : (
+                showShare && (
+                  <button
+                    aria-label="Share"
+                    onClick={onShare}
+                    className="hidden sm:flex text-gray-500 hover:text-black transition-colors"
+                  >
+                    <Share2 className="w-5 h-5" />
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -501,7 +526,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                             <div className="min-w-0">
                               <p className="text-sm text-gray-900 truncate">{p.name}</p>
                               <p className="text-xs text-gray-500 capitalize">
-                                {p.categoryLabel} � {TYPE_LABELS[p.type] ?? p.type}
+                                {p.categoryLabel} · {TYPE_LABELS[p.type] ?? p.type}
                               </p>
                             </div>
                             <span className="ml-auto text-sm text-gray-900 shrink-0">
@@ -650,6 +675,22 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                 >
                   <Search className="w-5 h-5" />
                 </button>
+                {isCustomer && (
+                  <Link
+                    to="/shopping-bag"
+                    onClick={navigateAndCloseMobileMenu}
+                    aria-label="Shopping bag"
+                    aria-current={isBagActive ? "page" : undefined}
+                    className={`relative transition-colors ${
+                      isBagActive ? "text-black" : "text-gray-500 hover:text-black"
+                    }`}
+                  >
+                    <ShoppingBag className="w-5 h-5" strokeWidth={1.5} />
+                    {bagHasItems && (
+                      <span className="absolute -right-0.5 -top-0.5 w-1.5 h-1.5 rounded-full bg-black" />
+                    )}
+                  </Link>
+                )}
                 {showShare && (
                   <button
                     aria-label="Share"
@@ -728,18 +769,23 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
             {settings.socials.filter(s => s.url).length > 0 && (
               <div className="border-t border-gray-100 px-6 py-4 shrink-0">
                 <p className="text-[10px] uppercase tracking-widest text-gray-400 mb-2">Visit us</p>
-                <div className="flex items-center gap-3 flex-wrap">
-                  {settings.socials.filter(s => s.url).map((s) => (
-                    <a
-                      key={s.label}
-                      href={s.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs uppercase tracking-widest text-gray-500 hover:text-black transition-colors"
-                    >
-                      {s.label}
-                    </a>
-                  ))}
+                <div className="flex items-center gap-4 flex-wrap">
+                  {settings.socials.filter(s => s.url).map((s) => {
+                    const Icon = getSocialIcon(s.label);
+                    return (
+                      <a
+                        key={s.label}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={s.label}
+                        title={s.label}
+                        className={Icon ? "text-gray-500 hover:text-black transition-colors" : "text-xs uppercase tracking-widest text-gray-500 hover:text-black transition-colors"}
+                      >
+                        {Icon ? <Icon className="w-5 h-5" /> : s.label}
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}

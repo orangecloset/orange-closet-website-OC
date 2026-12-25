@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Share2, ShoppingBag, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, Share2, ShoppingBag, X } from "lucide-react";
 import { TYPE_LABELS, colorStock, productColorCss } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
+import { useBag } from "../context/BagContext";
 import { useViewport } from "../hooks/useViewport";
 import { getCatalogToken, getCatalogUid, getCatalogMode } from "../lib/access";
 import ProductCard from "../components/ProductCard";
@@ -119,6 +120,7 @@ function Accordion({
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
   const { getProduct, productsByType, settings, types } = useCatalog();
+  const { addItem: addToBag, items: bagItems } = useBag();
   const viewport = useViewport();
   const product = productId ? getProduct(productId) : undefined;
 
@@ -148,7 +150,6 @@ export default function ProductDetailPage() {
   const lightboxGestureRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
   const lightboxPanRef = useRef<{ x: number; y: number } | null>(null);
   const lightboxDraggedRef = useRef(false);
-  const [, setAdded] = useState(false);
   const [failedImages, setFailedImages] = useState<string[]>([]);
 
   const galleryRef = useRef<HTMLDivElement>(null);
@@ -306,6 +307,9 @@ export default function ProductDetailPage() {
     setPickedColor(null);
     setImageIndex(0);
     setAdded(false);
+    setToastOpen(false);
+    setToastClosing(false);
+    setQuantity(1);
     setFailedImages([]);
     setSelectedSize("");
   }, [product?.id]);
@@ -349,13 +353,150 @@ export default function ProductDetailPage() {
     : "/";
   const activeColorObj = product?.colors[colorIndex];
   const [selectedSize, setSelectedSize] = useState<string>("");
+  const [quantity, setQuantity] = useState(1);
+  const [added, setAdded] = useState(false);
+  const [addedCount, setAddedCount] = useState(1);
+  const [toastOpen, setToastOpen] = useState(false);
+  const [toastClosing, setToastClosing] = useState(false);
+  const addedTimerRef = useRef<number | undefined>(undefined);
+  const toastExitTimerRef = useRef<number | undefined>(undefined);
+  const addedDeadlineRef = useRef(0);
+  const addedRemainingRef = useRef(0);
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const isCustomer = getCatalogMode() === "share";
+
+  const variantStock = activeColorObj
+    ? needsSize
+      ? selectedSize
+        ? activeColorObj.sizes.find((s) => s.size === selectedSize)?.stock ?? 0
+        : 0
+      : colorStock(activeColorObj)
+    : 0;
+
+  const inBagQuantity =
+    product && activeColorObj
+      ? (bagItems.find(
+          (item) =>
+            item.productId === product.id &&
+            item.colorName === activeColorObj.name &&
+            item.size === (needsSize ? selectedSize : "")
+        )?.quantity ?? 0)
+      : 0;
+  const remainingStock = Math.max(0, variantStock - inBagQuantity);
+
+  useEffect(() => {
+    setQuantity((prev) => Math.max(1, Math.min(prev, Math.max(1, remainingStock))));
+  }, [remainingStock, colorIndex, selectedSize]);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current !== undefined) window.clearTimeout(addedTimerRef.current);
+      if (toastExitTimerRef.current !== undefined) window.clearTimeout(toastExitTimerRef.current);
+    };
+  }, []);
+
+  const clearAddedTimer = () => {
+    if (addedTimerRef.current !== undefined) {
+      window.clearTimeout(addedTimerRef.current);
+      addedTimerRef.current = undefined;
+    }
+  };
+
+  const clearToastExitTimer = () => {
+    if (toastExitTimerRef.current !== undefined) {
+      window.clearTimeout(toastExitTimerRef.current);
+      toastExitTimerRef.current = undefined;
+    }
+  };
+
+  const beginToastExit = () => {
+    clearToastExitTimer();
+    setToastClosing(true);
+    toastExitTimerRef.current = window.setTimeout(() => {
+      toastExitTimerRef.current = undefined;
+      setToastOpen(false);
+      setToastClosing(false);
+    }, 300);
+  };
+
+  const startAddedTimer = (ms: number) => {
+    clearAddedTimer();
+    addedRemainingRef.current = ms;
+    addedDeadlineRef.current = Date.now() + ms;
+    addedTimerRef.current = window.setTimeout(() => {
+      addedTimerRef.current = undefined;
+      addedRemainingRef.current = 0;
+      setAdded(false);
+      beginToastExit();
+    }, ms);
+  };
+
+  const pauseAddedTimer = () => {
+    if (addedTimerRef.current === undefined) return;
+    clearAddedTimer();
+    addedRemainingRef.current = Math.max(0, addedDeadlineRef.current - Date.now());
+  };
+
+  const resumeAddedTimer = () => {
+    if (addedTimerRef.current !== undefined || addedRemainingRef.current <= 0) return;
+    startAddedTimer(addedRemainingRef.current);
+  };
 
   const handleSelectColor = (index: number) => {
     setPickedColor(index);
     setImageIndex(0);
     setSelectedSize("");
+    setQuantity(1);
+    clearAddedTimer();
+    addedRemainingRef.current = 0;
+    setAdded(false);
+    if (toastOpen) beginToastExit();
+  };
+
+  const handleSelectSize = (size: string) => {
+    setSelectedSize(size);
+    setQuantity(1);
+    clearAddedTimer();
+    addedRemainingRef.current = 0;
+    setAdded(false);
+    if (toastOpen) beginToastExit();
+  };
+
+  const atBagLimit =
+    isCustomer &&
+    Boolean(product) &&
+    Boolean(activeColorObj) &&
+    variantStock > 0 &&
+    (!needsSize || Boolean(selectedSize)) &&
+    remainingStock <= 0;
+
+  const canAddToBag =
+    isCustomer &&
+    Boolean(product) &&
+    Boolean(activeColorObj) &&
+    variantStock > 0 &&
+    remainingStock > 0 &&
+    (!needsSize || Boolean(selectedSize));
+
+  const handleAddToBag = () => {
+    if (!product || !activeColorObj || !canAddToBag) return;
+    const addedQuantity = Math.min(quantity, remainingStock);
+    addToBag(
+      {
+        productId: product.id,
+        colorName: activeColorObj.name,
+        size: needsSize ? selectedSize : "",
+      },
+      quantity,
+      variantStock
+    );
+    setAddedCount(addedQuantity);
+    setAdded(true);
+    clearToastExitTimer();
+    setToastClosing(false);
+    setToastOpen(true);
+    startAddedTimer(4000);
   };
 
   const handleShare = async () => {
@@ -371,9 +512,8 @@ export default function ProductDetailPage() {
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; token?: string } | null;
       if (!res.ok || !data?.ok || !data.token) return;
-      const uid = getCatalogUid();
       const path = window.location.pathname;
-      const url = `${window.location.origin}/catalog/${uid}?t=${encodeURIComponent(data.token)}&p=${encodeURIComponent(path)}`;
+      const url = `${window.location.origin}/catalog/access?t=${encodeURIComponent(data.token)}&p=${encodeURIComponent(path)}`;
       if (navigator.share && viewport !== "desktop") {
         await navigator.share({ title: product?.name, url });
       } else {
@@ -797,9 +937,9 @@ export default function ProductDetailPage() {
           </div>
         </div>
 
-        <div className="lg:pt-[17px]">
+        <div className="w-full lg:flex-1 min-w-0 lg:pt-[17px]">
           <div className="flex items-start justify-between gap-4">
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 {(() => {
                   const saleInfo = getSaleInfo(product.price, product.compareAtPrice);
@@ -890,7 +1030,7 @@ export default function ProductDetailPage() {
                   return (
                     <button
                       key={vs.size}
-                      onClick={() => !out && setSelectedSize(vs.size)}
+                      onClick={() => !out && handleSelectSize(vs.size)}
                       disabled={out}
                       title={out ? "Out of stock" : `${vs.stock} available`}
                       className={`relative min-w-[3rem] px-4 py-2.5 text-sm font-medium border transition-all ${
@@ -920,6 +1060,80 @@ export default function ProductDetailPage() {
             </div>
           )}
 
+          {isCustomer && (
+            <div className="border-t border-gray-200 mt-5 pt-5">
+              <p className="text-xs uppercase tracking-widest text-gray-500 mb-3">
+                Quantity
+                {inBagQuantity > 0 && (
+                  <span> · Already in bag: {inBagQuantity}</span>
+                )}
+              </p>
+              <div className="flex items-stretch gap-3">
+                <div className="inline-flex items-stretch border border-gray-300 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    disabled={quantity <= 1 || remainingStock <= 0}
+                    aria-label="Decrease quantity"
+                    className="w-9 flex items-center justify-center text-gray-600 hover:text-black transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-600"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-10 flex items-center justify-center text-sm tabular-nums border-x border-gray-300">
+                    {quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuantity((q) => Math.min(Math.max(1, remainingStock), q + 1))
+                    }
+                    disabled={remainingStock <= 0 || quantity >= remainingStock}
+                    aria-label="Increase quantity"
+                    className="w-9 flex items-center justify-center text-gray-600 hover:text-black transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-600"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {!added && atBagLimit ? (
+                  <Link
+                    to="/shopping-bag"
+                    className="flex-1 min-w-0 inline-flex items-center justify-center gap-2 border border-black bg-black px-4 py-3 text-xs uppercase tracking-widest text-white transition-colors hover:bg-white hover:text-black"
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    In your bag
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleAddToBag}
+                    disabled={!canAddToBag || added}
+                    className={`flex-1 min-w-0 inline-flex items-center justify-center gap-2 border px-4 py-3 text-xs uppercase tracking-widest transition-colors ${
+                      added
+                        ? "border-black bg-black text-white cursor-default"
+                        : !canAddToBag
+                          ? "border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed"
+                          : "border-black bg-black text-white hover:bg-white hover:text-black"
+                    }`}
+                  >
+                    {added ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        Added to Bag
+                      </>
+                    ) : (
+                      "Add to Bag"
+                    )}
+                  </button>
+                )}
+              </div>
+              {needsSize && !selectedSize && variantStock === 0 && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Select a size to add this item to your bag.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="mt-6 border-t border-gray-200">
             {(product.sections ?? [])
               .filter((section) => !isEmptyHtml(section.body))
@@ -944,6 +1158,21 @@ export default function ProductDetailPage() {
               ))}
             </div>
         </section>
+      )}
+
+      {toastOpen && (
+        <Link
+          to="/shopping-bag"
+          aria-label={`${addedCount} ${addedCount === 1 ? "item" : "items"} added. View bag.`}
+          onMouseEnter={pauseAddedTimer}
+          onMouseLeave={resumeAddedTimer}
+          className={`toast ${toastClosing ? "anim-out pointer-events-none" : "anim-in"} fixed bottom-4 sm:bottom-6 left-1/2 z-[110] inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg transition-colors hover:bg-white hover:text-black`}
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>{addedCount} {addedCount === 1 ? "item" : "items"} added</span>
+          <span aria-hidden="true" className="opacity-50">·</span>
+          <span className="underline underline-offset-4">View bag</span>
+        </Link>
       )}
 
       {lightboxIndex !== null && activeImages[lightboxIndex] && (
@@ -1007,24 +1236,25 @@ export default function ProductDetailPage() {
               className="max-h-[90vh] max-w-[90vw] object-contain select-none"
               draggable={false}
             />
-            {lightboxFade && !lightboxZoomed && (
-              <img
-                key={lightboxFadeKeyRef.current}
-                src={lightboxFade}
-                alt={`${product.name} - ${color.name}`}
-                crossOrigin="anonymous"
-                className="absolute inset-0 max-h-[90vh] max-w-[90vw] object-contain select-none"
-                style={{ transition: "opacity 350ms ease-out", opacity: 1 }}
-                ref={(el) => {
-                  if (el) {
-                    requestAnimationFrame(() => { el.style.opacity = "0"; });
-                  }
-                }}
-                onTransitionEnd={() => setLightboxFade(null)}
-                draggable={false}
-              />
-            )}
           </div>
+
+          {lightboxFade && !lightboxZoomed && (
+            <img
+              key={lightboxFadeKeyRef.current}
+              src={lightboxFade}
+              alt={`${product.name} - ${color.name}`}
+              crossOrigin="anonymous"
+              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[90vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none"
+              style={{ transition: "opacity 350ms ease-out", opacity: 1 }}
+              ref={(el) => {
+                if (el) {
+                  requestAnimationFrame(() => { el.style.opacity = "0"; });
+                }
+              }}
+              onTransitionEnd={() => setLightboxFade(null)}
+              draggable={false}
+            />
+          )}
         </div>
       )}
     </>

@@ -364,6 +364,14 @@ export function CmsProvider({ children }: { children: ReactNode }) {
     return created;
   }, []);
 
+  const recordBulkSale = useCallback(async (sales: SaleInput[], inquiryRef?: string): Promise<RecentSale[]> => {
+    const result = await api.recordBulkSales(sales, inquiryRef);
+    setRecentSales((prev) => [...result.data, ...prev]);
+    invalidateProducts();
+    invalidateInventory();
+    return result.data;
+  }, []);
+
   const bulkUpdateStatus = useCallback(
     async (ids: string[], status: ProductStatus) => {
       await Promise.all(
@@ -498,6 +506,7 @@ export function CmsProvider({ children }: { children: ReactNode }) {
       adjustStock,
       deleteProduct,
       recordSale,
+      recordBulkSale,
       bulkDeleteProducts,
       bulkUpdateStatus,
       createCatalogLink,
@@ -525,6 +534,7 @@ export function CmsProvider({ children }: { children: ReactNode }) {
       adjustStock,
       deleteProduct,
       recordSale,
+      recordBulkSale,
       bulkDeleteProducts,
       bulkUpdateStatus,
       createCatalogLink,

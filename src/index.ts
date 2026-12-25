@@ -10,7 +10,9 @@ import uploadRoutes from "./routes/upload.js";
 import catalogLinksRoutes from "./routes/catalog-links.js";
 import accountRoutes from "./routes/account.js";
 import publicRoutes from "./routes/public.js";
+import inquiriesRoutes from "./routes/inquiries.js";
 import { runCloudinaryGC } from "./routes/cron.js";
+import { cleanupExpiredInquiries } from "./lib/inquiries.js";
 
 const api = new Hono<{ Bindings: Env }>();
 
@@ -33,6 +35,7 @@ api.route("/upload", uploadRoutes);
 api.route("/catalog-links", catalogLinksRoutes);
 api.route("/account", accountRoutes);
 api.route("/public", publicRoutes);
+api.route("/inquiries", inquiriesRoutes);
 
 // Cloudinary GC: exposed both as /api/cron/cloudinary-gc and via scheduled handler
 api.all("/cron/cloudinary-gc", async (c) => {
@@ -101,6 +104,12 @@ export default {
       console.log("[cron] GC result:", JSON.stringify(result));
     } catch (err) {
       console.error("[cron] GC failed:", err);
+    }
+    try {
+      const removedInquiries = await cleanupExpiredInquiries(env);
+      console.log(`[cron] Cleaned up ${removedInquiries} expired inquir${removedInquiries === 1 ? "y" : "ies"}`);
+    } catch (err) {
+      console.error("[cron] inquiry cleanup failed:", err);
     }
   },
 };

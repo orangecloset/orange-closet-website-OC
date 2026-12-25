@@ -7,13 +7,21 @@ import { api } from "../lib/api";
 import type { PagedSales } from "../lib/api";
 import { parsePrice, downloadReceiptPdf, openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
 import { Badge, Button, Container, Header, MobileList } from "../components/ui";
+import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
+import { exportSalesReport, fetchAllSales } from "../lib/export";
+import { useToast } from "../store/toastContext";
 
 const PAGE_SIZE = 50;
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const now = new Date();
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 function formatMoney(value: number): string {
@@ -23,6 +31,7 @@ function formatMoney(value: number): string {
 export default function SalesHistoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   const [items, setItems] = useState<RecentSale[]>([]);
   const [totalItems, setTotalItems] = useState(0);
@@ -30,6 +39,24 @@ export default function SalesHistoryPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  const handleExport = async ({ format, range }: ExportDialogOptions) => {
+    try {
+      const sales = await fetchAllSales(range);
+      const fileName = await exportSalesReport(
+        { storeName: settings.storeName || "Store", range, sales },
+        format
+      );
+      showToast(
+        `Exported ${sales.length} sale${sales.length === 1 ? "" : "s"} to ${fileName}`
+      );
+    } catch (err) {
+      console.error("[cms] failed to export sales history", err);
+      showToast("Couldn't export sales history. Please try again.", false, "error");
+      throw err;
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,9 +121,15 @@ export default function SalesHistoryPage() {
         title="Sales History"
         subtitle={`${totalItems} sale${totalItems === 1 ? "" : "s"} recorded`}
         actions={
-          <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/inventory")}>
-            Back to Inventory
-          </Button>
+          <>
+            <Button variant="secondary" size="header" onClick={() => setExportOpen(true)}>
+              <Download className="h-4 w-4 shrink-0" />
+              Export
+            </Button>
+            <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/inventory")}>
+              Back to Inventory
+            </Button>
+          </>
         }
       />
 
@@ -106,12 +139,12 @@ export default function SalesHistoryPage() {
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
                 <th className="w-[13%] py-2.5 pl-6 pr-2 font-medium">Receipt #</th>
-                <th className="w-[29%] px-3 py-2.5 font-medium">Product</th>
+                <th className="w-[27%] px-3 py-2.5 font-medium">Product</th>
                 <th className="w-[9%] px-3 py-2.5 font-medium">Variant</th>
                 <th className="w-[7%] px-3 py-2.5 text-right font-medium">Qty</th>
                 <th className="w-[12%] px-3 py-2.5 text-right font-medium">Total</th>
-                <th className="w-[11%] px-3 py-2.5 font-medium">Date Sold</th>
-                <th className="w-[13%] px-3 py-2.5 font-medium">Sold By</th>
+                <th className="w-[14%] px-3 py-2.5 font-medium">Date Sold</th>
+                <th className="w-[12%] px-3 py-2.5 font-medium">Sold By</th>
                 <th className="w-[6%] px-3 py-2.5 font-medium"></th>
               </tr>
             </thead>
@@ -315,6 +348,14 @@ export default function SalesHistoryPage() {
           </div>
         </div>
       </Container>
+
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="Export Sales History"
+        description="Download sales records."
+        onExport={handleExport}
+      />
     </div>
   );
 }

@@ -12,6 +12,7 @@ function TypeFormModal({
   form,
   setField,
   typeSlugTaken,
+  typeSlugReserved,
   savingType,
   onSubmit,
 }: {
@@ -21,6 +22,7 @@ function TypeFormModal({
   form: FormState;
   setField: (patch: Partial<FormState>) => void;
   typeSlugTaken: boolean;
+  typeSlugReserved: boolean;
   savingType: boolean;
   onSubmit: (e: FormEvent) => void;
 }) {
@@ -44,7 +46,7 @@ function TypeFormModal({
             size="small"
             type="submit"
             form="type-form"
-            disabled={Boolean(typeSlugTaken) || savingType}
+            disabled={Boolean(typeSlugTaken) || typeSlugReserved || savingType}
           >
             {savingType ? "Saving…" : "Save"}
           </Button>
@@ -70,10 +72,16 @@ function TypeFormModal({
             onChange={(e) => setField({ slug: e.target.value })}
             placeholder={slugify(form.label) || "tables"}
           />
-          {typeSlugTaken && (
+          {typeSlugReserved ? (
             <p className="text-xs text-[var(--tag-red-text)]">
-              This slug is already used by another category.
+              This slug or route is reserved for the shopping bag page.
             </p>
+          ) : (
+            typeSlugTaken && (
+              <p className="text-xs text-[var(--tag-red-text)]">
+                This slug is already used by another category.
+              </p>
+            )
           )}
         </div>
         <div className="flex flex-col gap-2">

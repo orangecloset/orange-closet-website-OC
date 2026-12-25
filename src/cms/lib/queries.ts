@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, QueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, type InquiryListParams } from "./api";
 
 export const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
@@ -47,6 +47,7 @@ export function useProductSuggestions(query: string) {
 
 export function invalidateProducts() {
   void queryClient.invalidateQueries({ queryKey: productKeys.all });
+  invalidateDashboard();
 }
 
 export const inventoryKeys = {
@@ -79,4 +80,60 @@ export function useStockMovementsPaged(params: InventoryListParams) {
 
 export function invalidateInventory() {
   void queryClient.invalidateQueries({ queryKey: inventoryKeys.all });
+}
+
+export type SalesStatsParams = { from: string; to: string; tz: string };
+
+const DASHBOARD_STALE_MS = 60_000;
+
+export const dashboardKeys = {
+  all: ["dashboard"] as const,
+  productStats: ["dashboard", "product-stats"] as const,
+  recentProducts: ["dashboard", "recent-products"] as const,
+  sales: (params: SalesStatsParams) => ["dashboard", "sales", params] as const,
+};
+
+export function useDashboardProductStats() {
+  return useQuery({
+    queryKey: dashboardKeys.productStats,
+    queryFn: () => api.getProductStats(),
+    staleTime: DASHBOARD_STALE_MS,
+  });
+}
+
+export function useDashboardRecentProducts() {
+  return useQuery({
+    queryKey: dashboardKeys.recentProducts,
+    queryFn: () => api.listProductsPaged({ page: 1, limit: 6 }),
+    staleTime: DASHBOARD_STALE_MS,
+  });
+}
+
+export function useDashboardSalesStats(params: SalesStatsParams) {
+  return useQuery({
+    queryKey: dashboardKeys.sales(params),
+    queryFn: () => api.getSalesStats(params),
+    staleTime: DASHBOARD_STALE_MS,
+  });
+}
+
+export function invalidateDashboard() {
+  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+}
+
+export const inquiryKeys = {
+  all: ["inquiries"] as const,
+  list: (params: InquiryListParams) => ["inquiries", "list", params] as const,
+};
+
+export function useInquiries(params: InquiryListParams) {
+  return useQuery({
+    queryKey: inquiryKeys.list(params),
+    queryFn: () => api.listInquiries(params),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function invalidateInquiries() {
+  void queryClient.invalidateQueries({ queryKey: inquiryKeys.all });
 }

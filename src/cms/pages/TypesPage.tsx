@@ -12,6 +12,8 @@ import { slugify, emptyForm, toForm, type FormState } from "../lib/formHelpers";
 import { SubCategoryFormModal } from "../components/SubCategoryFormModal";
 import { emptySubCategory, type SubCategoryForm } from "../lib/formHelpers";
 
+const RESERVED_TYPE_PATHS = new Set(["shopping-bag"]);
+
 export default function TypesPage() {
   const { types, addType, updateType, reorderTypes, deleteType, flushSaves } = useCms();
   const { showToast } = useToast();
@@ -104,8 +106,17 @@ export default function TypesPage() {
 
   const setField = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  const effectiveTypeSlug = (form.slug.trim() || slugify(form.label)).toLowerCase();
+  const normalizedTypeRoute = (form.route.trim() || `/${effectiveTypeSlug}`)
+    .replace(/^\/+|\/+$/g, "")
+    .toLowerCase();
+  const typeSlugReserved =
+    RESERVED_TYPE_PATHS.has(effectiveTypeSlug) ||
+    RESERVED_TYPE_PATHS.has(normalizedTypeRoute);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (typeSlugTaken || typeSlugReserved) return;
     const slug = form.slug.trim() || slugify(form.label);
     const route = form.route.trim() || `/${slug}`;
     const payload = {
@@ -364,6 +375,7 @@ export default function TypesPage() {
         form={form}
         setField={setField}
         typeSlugTaken={typeSlugTaken}
+        typeSlugReserved={typeSlugReserved}
         savingType={savingType}
         onSubmit={handleSubmit}
       />

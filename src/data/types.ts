@@ -53,7 +53,7 @@ export type HomeSplit = {
   to: string;
 };
 
-function parsePriceValue(raw: string): number | null {
+export function parsePriceValue(raw: string): number | null {
   const cleaned = raw.replace(/[^\d.]/g, "");
   if (!cleaned) return null;
   const num = parseFloat(cleaned);

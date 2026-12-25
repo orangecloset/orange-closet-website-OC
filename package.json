@@ -25,6 +25,7 @@
     "browser-image-compression": "^2.0.2",
     "dompurify": "^3.4.17",
     "drizzle-orm": "^0.45.2",
+    "exceljs": "^4.4.0",
     "hono": "^4.13.7",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
