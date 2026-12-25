@@ -188,9 +188,13 @@ function SaleTicket({
   }
 
   return (
-    <form id={`${idPrefix}-form`} onSubmit={onSubmit} className="flex flex-col">
+    <form
+      id={`${idPrefix}-form`}
+      onSubmit={onSubmit}
+      className={desktop ? "flex min-h-0 flex-1 flex-col" : "flex flex-col"}
+    >
       {(inquiry || desktop) && (
-        <div className="flex items-center gap-2 px-4 py-3">
+        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
           <div className="min-w-0">
             {inquiry ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -206,155 +210,159 @@ function SaleTicket({
         </div>
       )}
 
-      {inquiry && warnings.length > 0 && (
-        <div className="mx-4 mb-3 rounded-md border border-orange-300 bg-orange-50 px-3 py-2 text-xs text-[var(--tag-orange-text)]">
-          <ul className="list-disc space-y-1 pl-4">
-            {warnings.map((warning, index) => (
-              <li key={index}>{warning}</li>
-            ))}
-          </ul>
+      <div className={desktop ? "min-h-0 flex-1 overflow-y-auto" : ""}>
+        {inquiry && warnings.length > 0 && (
+          <div className="mx-4 mt-3 rounded-md border border-orange-300 bg-orange-50 px-3 py-2 text-xs text-[var(--tag-orange-text)] sm:mx-6 lg:mx-4">
+            <ul className="list-disc space-y-1 pl-4">
+              {warnings.map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="divide-y divide-[var(--border-subtle)]">
+          {lines.map((line) => {
+            const { color, variant } = lineVariant(line);
+            const stock = variant?.stock ?? 0;
+            const qty = lineQuantity(line);
+            const over = qty > stock;
+            return (
+              <div key={line.key} className="px-4 py-3 sm:px-6 lg:px-4">
+                <div className="flex items-start gap-3">
+                  {color?.images[0] ? (
+                    <img
+                      src={color.images[0]}
+                      alt=""
+                      className="h-10 w-10 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
+                    />
+                  ) : (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
+                      <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-[var(--fg-base)]">{line.product.name}</p>
+                    <p className="truncate text-xs text-[var(--fg-muted)]">
+                      {color?.name}
+                      {line.size ? ` / ${line.size}` : ""} · {line.product.price}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveLine(line.key)}
+                    aria-label={`Remove ${line.product.name}`}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor={`${idPrefix}-qty-${line.key}`}>Qty</Label>
+                    <Input
+                      id={`${idPrefix}-qty-${line.key}`}
+                      type="number"
+                      min={1}
+                      max={Math.max(1, stock)}
+                      value={line.quantity}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        onQuantityChange(line.key, value === "" ? "" : Number(value));
+                      }}
+                      className="h-8 w-16 px-1 text-center"
+                    />
+                  </div>
+                  <span className={`text-xs ${over ? "text-[var(--fg-error)]" : "text-[var(--fg-muted)]"}`}>
+                    {over ? `Only ${stock} in stock` : `Stock ${stock}`}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-3 sm:px-6 lg:px-4">
+          <span className="text-xs text-[var(--fg-muted)]">
+            {lines.length} item{lines.length === 1 ? "" : "s"} · {totalUnits} unit{totalUnits === 1 ? "" : "s"}
+          </span>
+          <span className="text-sm font-medium text-[var(--fg-base)]">{formatPeso(total)}</span>
+        </div>
+
+        <div className="border-t border-[var(--border-subtle)] px-4 py-3 sm:px-6 lg:px-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor={`${idPrefix}-date`}>Date sold</Label>
+              <Input
+                id={`${idPrefix}-date`}
+                type="date"
+                value={soldDate}
+                max={todayIso()}
+                onChange={(e) => onSoldDateChange(e.target.value)}
+                required
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`${idPrefix}-payment`}>Payment</Label>
+              <Select
+                id={`${idPrefix}-payment`}
+                value={paymentMethod}
+                onChange={(e) => onPaymentMethodChange(e.target.value)}
+                className="mt-1.5"
+              >
+                <option value="Cash">Cash</option>
+                <option value="GCash">GCash</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Other">Other</option>
+              </Select>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-col gap-3">
+            <p className="text-sm font-medium text-[var(--fg-base)]">Customer</p>
+            <div>
+              <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
+              <Input
+                id={`${idPrefix}-customer-name`}
+                value={customerName}
+                onChange={(e) => onCustomerNameChange(e.target.value)}
+                placeholder="Walk-in customer"
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
+              <Input
+                id={`${idPrefix}-customer-phone`}
+                value={customerPhone}
+                onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                placeholder="09XX XXX XXXX"
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
+              <Input
+                id={`${idPrefix}-customer-email`}
+                type="email"
+                value={customerEmail}
+                onChange={(e) => onCustomerEmailChange(e.target.value)}
+                placeholder="customer@example.com"
+                className="mt-1.5"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {desktop && (
+        <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-3">
+          <Button type="submit" variant="primary" size="base" className="w-full" disabled={recording}>
+            {recording ? <Loader2 className="h-4 w-4 animate-spin" /> : "Record Sale"}
+          </Button>
         </div>
       )}
-
-      <div className="max-h-[320px] overflow-y-auto border-t border-[var(--border-subtle)]">
-        {lines.map((line) => {
-          const { color, variant } = lineVariant(line);
-          const stock = variant?.stock ?? 0;
-          const qty = lineQuantity(line);
-          const over = qty > stock;
-          return (
-            <div key={line.key} className="border-b border-[var(--border-subtle)] px-4 py-3 last:border-b-0">
-              <div className="flex items-start gap-3">
-                {color?.images[0] ? (
-                  <img
-                    src={color.images[0]}
-                    alt=""
-                    className="h-10 w-10 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
-                  />
-                ) : (
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
-                    <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[var(--fg-base)]">{line.product.name}</p>
-                  <p className="truncate text-xs text-[var(--fg-muted)]">
-                    {color?.name}
-                    {line.size ? ` / ${line.size}` : ""} · {line.product.price}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onRemoveLine(line.key)}
-                  aria-label={`Remove ${line.product.name}`}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor={`${idPrefix}-qty-${line.key}`}>Qty</Label>
-                  <Input
-                    id={`${idPrefix}-qty-${line.key}`}
-                    type="number"
-                    min={1}
-                    max={Math.max(1, stock)}
-                    value={line.quantity}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      onQuantityChange(line.key, value === "" ? "" : Number(value));
-                    }}
-                    className="h-8 w-16 px-1 text-center"
-                  />
-                </div>
-                <span className={`text-xs ${over ? "text-[var(--fg-error)]" : "text-[var(--fg-muted)]"}`}>
-                  {over ? `Only ${stock} in stock` : `Stock ${stock}`}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-3">
-        <span className="text-xs text-[var(--fg-muted)]">
-          {lines.length} item{lines.length === 1 ? "" : "s"} · {totalUnits} unit{totalUnits === 1 ? "" : "s"}
-        </span>
-        <span className="text-sm font-medium text-[var(--fg-base)]">{formatPeso(total)}</span>
-      </div>
-
-      <div className="border-t border-[var(--border-subtle)] px-4 py-3">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label htmlFor={`${idPrefix}-date`}>Date sold</Label>
-            <Input
-              id={`${idPrefix}-date`}
-              type="date"
-              value={soldDate}
-              max={todayIso()}
-              onChange={(e) => onSoldDateChange(e.target.value)}
-              required
-              className="mt-1.5"
-            />
-          </div>
-          <div>
-            <Label htmlFor={`${idPrefix}-payment`}>Payment</Label>
-            <Select
-              id={`${idPrefix}-payment`}
-              value={paymentMethod}
-              onChange={(e) => onPaymentMethodChange(e.target.value)}
-              className="mt-1.5"
-            >
-              <option value="Cash">Cash</option>
-              <option value="GCash">GCash</option>
-              <option value="Bank Transfer">Bank Transfer</option>
-              <option value="Other">Other</option>
-            </Select>
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-col gap-3">
-          <p className="text-sm font-medium text-[var(--fg-base)]">Customer</p>
-          <div>
-            <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
-            <Input
-              id={`${idPrefix}-customer-name`}
-              value={customerName}
-              onChange={(e) => onCustomerNameChange(e.target.value)}
-              placeholder="Walk-in customer"
-              className="mt-1.5"
-            />
-          </div>
-          <div>
-            <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
-            <Input
-              id={`${idPrefix}-customer-phone`}
-              value={customerPhone}
-              onChange={(e) => onCustomerPhoneChange(e.target.value)}
-              placeholder="09XX XXX XXXX"
-              className="mt-1.5"
-            />
-          </div>
-          <div>
-            <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
-            <Input
-              id={`${idPrefix}-customer-email`}
-              type="email"
-              value={customerEmail}
-              onChange={(e) => onCustomerEmailChange(e.target.value)}
-              placeholder="customer@example.com"
-              className="mt-1.5"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="border-t border-[var(--border-subtle)] px-4 py-3">
-        <Button type="submit" variant="primary" size="base" className="w-full" disabled={recording}>
-          Record Sale
-        </Button>
-      </div>
     </form>
   );
 }
@@ -755,7 +763,7 @@ export default function SoldPage() {
   const hasTicket = ticketLines.length > 0;
 
   return (
-    <div className={`flex flex-col gap-y-3 ${hasTicket ? "pb-20 lg:pb-0" : ""}`}>
+    <div className={`flex flex-col gap-y-3 ${hasTicket ? "min-h-full" : ""}`}>
       <Header
         title="Sell"
         subtitle="Record sales"
@@ -1000,15 +1008,15 @@ export default function SoldPage() {
           </div>
         </Container>
 
-        <aside className="hidden lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
-          <div className="rounded-lg border border-[var(--border-base)] bg-[var(--bg-base)] shadow-[var(--elevation-card-rest)]">
+        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:max-h-[calc(100dvh-5.5rem)] lg:flex-col">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--border-base)] bg-[var(--bg-base)] shadow-[var(--elevation-card-rest)]">
             {renderTicket("desktop-ticket")}
           </div>
         </aside>
       </div>
 
       {hasTicket && (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-[var(--border-base)] bg-[var(--bg-base)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[var(--elevation-flyout)] lg:hidden">
+        <div className="sticky -bottom-3 sm:-bottom-4 z-40 mt-auto -mx-3 -mb-3 sm:-mx-4 sm:-mb-4 flex items-center gap-3 border-t border-[var(--border-base)] bg-[var(--bg-base)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[var(--elevation-flyout)] lg:hidden">
           <button
             type="button"
             onClick={() => setMobileTicketOpen(true)}
@@ -1166,7 +1174,7 @@ export default function SoldPage() {
                       const value = e.target.value;
                       setAddQuantity(value === "" ? "" : Number(value));
                     }}
-                    className="mt-1.5 w-full sm:w-32"
+                    className="mt-1.5 block w-full sm:w-32"
                   />
                   <p
                     className={`mt-1.5 text-xs ${
@@ -1199,8 +1207,30 @@ export default function SoldPage() {
         open={mobileTicketOpen && hasTicket}
         onClose={() => setMobileTicketOpen(false)}
         title="Current sale"
-        bodyClassName="no-scrollbar !p-0"
-        fullScreen
+        bodyClassName="!p-0"
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs text-[var(--fg-muted)]">
+                {ticketLines.length} item{ticketLines.length === 1 ? "" : "s"} · {ticketTotals.units} unit
+                {ticketTotals.units === 1 ? "" : "s"}
+              </p>
+              <p className="truncate text-sm font-semibold text-[var(--fg-base)]">
+                {formatPeso(ticketTotals.total)}
+              </p>
+            </div>
+            <Button
+              type="submit"
+              form="mobile-ticket-form"
+              variant="primary"
+              size="base"
+              className="shrink-0"
+              disabled={recording}
+            >
+              {recording ? <Loader2 className="h-4 w-4 animate-spin" /> : "Record Sale"}
+            </Button>
+          </div>
+        }
       >
         {renderTicket("mobile-ticket")}
       </Modal>

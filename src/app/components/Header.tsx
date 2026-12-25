@@ -422,9 +422,8 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
             </nav>
 
             <div className="flex-1" />
-            <Link
-              to="/"
-              onClick={() => window.scrollTo(0, 0)}
+            <a
+              href="/"
               className={
                 headerSubtitle
                   ? "absolute left-1/2 -translate-x-1/2 top-3.5 sm:top-3 flex flex-col items-center"
@@ -435,7 +434,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                 {settings.storeName}
               </span>
               {headerSubtitle ? <HeaderSubtitleLine text={headerSubtitle} /> : null}
-            </Link>
+            </a>
 
             <div className="flex items-center gap-3">
               <button
