@@ -373,7 +373,7 @@ function SaleTicket({
         </div>
       </div>
 
-      <div className="border-t border-[var(--border-subtle)] px-4 py-3">
+      <div className="border-t border-[var(--border-subtle)] px-4 py-3 lg:sticky lg:bottom-0 lg:z-20 lg:bg-[var(--bg-base)] lg:shadow-[var(--elevation-card-rest)]">
         <Button type="submit" variant="primary" size="base" className="w-full" disabled={recording}>
           Record Sale
         </Button>
