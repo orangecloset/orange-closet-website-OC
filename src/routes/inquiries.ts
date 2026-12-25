@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, gt, ilike, inArray, lte } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { isAuthorized } from "../lib/auth.js";
 import { getCatalogAccess } from "../lib/catalog.js";
@@ -10,7 +10,6 @@ import {
   INQUIRY_TTL_MS,
   formatInquiry,
   generateInquiryRef,
-  inquiryItemsHash,
   normalizeInquiryRef,
   type InquiryItem,
 } from "../lib/inquiries.js";
@@ -32,14 +31,6 @@ type ProductRowForInquiry = {
   colors: unknown;
   status: string;
 };
-
-function validateClientKey(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const key = raw.trim();
-  if (key.length < 8 || key.length > 128) return null;
-  if (!/^[A-Za-z0-9_-]+$/.test(key)) return null;
-  return key;
-}
 
 function parseRequestItems(raw: unknown): RequestItem[] | string {
   if (!Array.isArray(raw) || raw.length === 0) return "Your bag is empty.";
@@ -171,11 +162,8 @@ app.post("/", async (c) => {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
-  const body = await c.req.json<{ clientKey?: unknown; items?: unknown }>().catch(() => null);
+  const body = await c.req.json<{ items?: unknown }>().catch(() => null);
   if (!body) return c.json({ error: "Invalid request body." }, 400);
-
-  const clientKey = validateClientKey(body.clientKey);
-  if (!clientKey) return c.json({ error: "Missing client key." }, 400);
 
   const requestItems = parseRequestItems(body.items);
   if (typeof requestItems === "string") return c.json({ error: requestItems }, 400);
@@ -197,29 +185,7 @@ app.post("/", async (c) => {
   const snapshot = buildInquirySnapshot(requestItems, productMap);
   if (typeof snapshot === "string") return c.json({ error: snapshot }, 400);
 
-  const itemsHash = inquiryItemsHash(snapshot);
   const now = new Date();
-
-  const [existing] = await db
-    .select()
-    .from(schema.inquiries)
-    .where(
-      and(
-        eq(schema.inquiries.clientKey, clientKey),
-        eq(schema.inquiries.status, "open"),
-        gt(schema.inquiries.expiresAt, now),
-        eq(schema.inquiries.itemsHash, itemsHash)
-      )
-    )
-    .orderBy(desc(schema.inquiries.createdAt))
-    .limit(1);
-  if (existing) {
-    return c.json({
-      ref: existing.ref,
-      expiresAt: existing.expiresAt.toISOString(),
-      reused: true,
-    });
-  }
 
   let inserted: { ref: string; expiresAt: Date } | undefined;
   for (let attempt = 0; attempt < 8 && !inserted; attempt++) {
@@ -229,11 +195,7 @@ app.post("/", async (c) => {
       .insert(schema.inquiries)
       .values({
         ref,
-        catalogUid: access.uid,
-        clientKey,
-        itemsHash,
         items: snapshot,
-        status: "open",
         expiresAt,
       })
       .onConflictDoNothing({ target: schema.inquiries.ref })
@@ -248,47 +210,9 @@ app.post("/", async (c) => {
     {
       ref: inserted.ref,
       expiresAt: inserted.expiresAt.toISOString(),
-      reused: false,
     },
     201
   );
-});
-
-app.get("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const db = getDb(c.env);
-  const now = new Date();
-  const statusParam = (c.req.query("status") ?? "all").toLowerCase();
-  const searchRaw = (c.req.query("search") ?? "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 20);
-  const limitRaw = Math.floor(Number(c.req.query("limit")) || 200);
-  const limit = Math.min(500, Math.max(1, limitRaw));
-
-  const conditions = [];
-  if (statusParam === "open") {
-    conditions.push(eq(schema.inquiries.status, "open"), gt(schema.inquiries.expiresAt, now));
-  } else if (statusParam === "expired") {
-    conditions.push(eq(schema.inquiries.status, "open"), lte(schema.inquiries.expiresAt, now));
-  } else if (statusParam === "handled") {
-    conditions.push(eq(schema.inquiries.status, "handled"));
-  }
-  if (searchRaw) {
-    conditions.push(ilike(schema.inquiries.ref, `%${searchRaw}%`));
-  }
-
-  const rows = await db
-    .select()
-    .from(schema.inquiries)
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(schema.inquiries.createdAt))
-    .limit(limit);
-
-  return c.json({ data: rows.map((row) => formatInquiry(row, now.getTime())) });
 });
 
 app.get("/:ref", async (c) => {
@@ -297,15 +221,15 @@ app.get("/:ref", async (c) => {
   }
 
   const ref = normalizeInquiryRef(c.req.param("ref"));
-  if (!ref) return c.json({ error: "Inquiry not found" }, 404);
+  if (!ref) return c.json({ error: "Inquiry not found or expired." }, 404);
 
   const db = getDb(c.env);
   const [row] = await db
     .select()
     .from(schema.inquiries)
-    .where(eq(schema.inquiries.ref, ref))
+    .where(and(eq(schema.inquiries.ref, ref), gt(schema.inquiries.expiresAt, new Date())))
     .limit(1);
-  if (!row) return c.json({ error: "Inquiry not found" }, 404);
+  if (!row) return c.json({ error: "Inquiry not found or expired." }, 404);
 
   return c.json(formatInquiry(row));
 });

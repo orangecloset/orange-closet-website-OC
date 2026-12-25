@@ -4,9 +4,9 @@ import { ChevronDown, ChevronLeft, ChevronRight, Inbox, Loader2, Search, Shoppin
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import type { CmsProduct } from "../../data/store-types";
-import { formatDateTime, randomString } from "../lib/utils";
+import { randomString } from "../lib/utils";
 import { api, apiErrorMessage, type Inquiry, type SaleInput } from "../lib/api";
-import { invalidateInquiries, invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
+import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
 import { parsePrice } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
 import { productColorCss } from "../../data/products";
@@ -63,14 +63,6 @@ function formatPeso(value: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-}
-
-function splitReceipts(receiptNo: string | null): string[] {
-  if (!receiptNo) return [];
-  return receiptNo
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
 }
 
 function lineQuantity(line: TicketLine): number {
@@ -139,64 +131,6 @@ async function buildInquiryTicket(inquiry: Inquiry): Promise<{ lines: TicketLine
     });
   }
   return { lines, warnings };
-}
-
-function InquiryNoticeCard({
-  inquiry,
-  onDismiss,
-}: {
-  inquiry: Inquiry;
-  onDismiss: () => void;
-}) {
-  const handled = inquiry.status === "handled";
-  const receipts = splitReceipts(inquiry.receiptNo);
-
-  return (
-    <div className="rounded-lg bg-[var(--bg-base)] px-4 py-3 shadow-[var(--elevation-card-rest)] sm:px-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge color={handled ? "blue" : "orange"} size="xsmall">
-              {handled ? "Handled" : "Expired"}
-            </Badge>
-            <span className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]">
-              {inquiry.ref}
-            </span>
-            <span className="text-xs text-[var(--fg-muted)]">
-              {handled
-                ? `Handled ${inquiry.handledAt ? formatDateTime(inquiry.handledAt) : ""}${inquiry.handledBy ? ` by ${inquiry.handledBy}` : ""}`
-                : `Expired ${formatDateTime(inquiry.expiresAt)}`}
-            </span>
-          </div>
-          {receipts.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-[var(--fg-muted)]">
-                Receipt{receipts.length > 1 ? "s" : ""}:
-              </span>
-              {receipts.map((receipt) => (
-                <Badge key={receipt} color="grey" size="xsmall" className="font-mono">
-                  {receipt}
-                </Badge>
-              ))}
-            </div>
-          )}
-          <p className="mt-1.5 text-xs text-[var(--fg-muted)]">
-            {handled
-              ? "This inquiry is already handled and read-only."
-              : "This inquiry has expired and can no longer be loaded."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss inquiry notice"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function SaleTicket({
@@ -270,10 +204,7 @@ function SaleTicket({
           {inquiry ? (
             <div className="flex flex-wrap items-center gap-2">
               <Badge color="green" size="xsmall">Inquiry</Badge>
-              <span
-                className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]"
-                title={`Expires ${formatDateTime(inquiry.expiresAt)}`}
-              >
+              <span className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]">
                 {inquiry.ref}
               </span>
             </div>
@@ -405,9 +336,7 @@ function SaleTicket({
             aria-expanded={customerOpen}
             className="flex w-full items-center justify-between rounded-md py-1 text-left text-sm font-medium text-[var(--fg-base)]"
           >
-            <span>
-              Customer <span className="font-normal text-[var(--fg-muted)]">(optional)</span>
-            </span>
+            <span>Customer</span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${customerOpen ? "rotate-180" : ""}`}
             />
@@ -472,7 +401,6 @@ export default function SoldPage() {
   const [ticketLines, setTicketLines] = useState<TicketLine[]>([]);
   const [activeInquiry, setActiveInquiry] = useState<Inquiry | null>(null);
   const [inquiryWarnings, setInquiryWarnings] = useState<string[]>([]);
-  const [inquiryNotice, setInquiryNotice] = useState<Inquiry | null>(null);
 
   const [addProduct, setAddProduct] = useState<CmsProduct | null>(null);
   const [addColorIndex, setAddColorIndex] = useState(0);
@@ -629,7 +557,6 @@ export default function SoldPage() {
         },
       ]);
     }
-    setInquiryNotice(null);
     setAddProduct(null);
     setQuery("");
   };
@@ -663,7 +590,6 @@ export default function SoldPage() {
     setTicketLines(lines);
     setActiveInquiry(inquiry);
     setInquiryWarnings(warnings);
-    setInquiryNotice(null);
     setPendingInquiry(null);
     setLoadRefOpen(false);
     setLoadRefInput("");
@@ -681,20 +607,6 @@ export default function SoldPage() {
     setLoadingInquiry(true);
     try {
       const inquiry = await api.getInquiry(ref);
-      if (inquiry.status === "handled") {
-        setInquiryNotice(inquiry);
-        setLoadRefOpen(false);
-        setLoadRefInput("");
-        showToast(`Inquiry ${inquiry.ref} was already handled — it is read-only.`);
-        return;
-      }
-      if (inquiry.status === "expired") {
-        setInquiryNotice(inquiry);
-        setLoadRefOpen(false);
-        setLoadRefInput("");
-        showToast(`Inquiry ${inquiry.ref} has expired.`, false, "error");
-        return;
-      }
       if (activeInquiry?.ref === inquiry.ref && ticketLines.length > 0) {
         setLoadRefOpen(false);
         setLoadRefInput("");
@@ -819,30 +731,9 @@ export default function SoldPage() {
           itemCode: line.itemCode.trim() || undefined,
         };
       });
-      const inquiry = activeInquiry;
-      const inquiryRef = inquiry?.ref;
-      const created = await recordBulkSale(inputs, inquiryRef);
-      if (inquiry && inquiryRef) {
-        const receiptNo =
-          created
-            .map((sale) => sale.receiptNo)
-            .filter((value): value is string => Boolean(value))
-            .join(", ") || null;
-        setInquiryNotice({
-          ...inquiry,
-          status: "handled",
-          handledAt: new Date().toISOString(),
-          handledBy: soldBy ?? null,
-          receiptNo,
-        });
-        invalidateInquiries();
-      } else {
-        setInquiryNotice(null);
-      }
+      const created = await recordBulkSale(inputs);
       showToast(
-        inquiryRef
-          ? `Inquiry ${inquiryRef} handled — ${created.length} sale${created.length === 1 ? "" : "s"} recorded.`
-          : `${created.length} sale${created.length === 1 ? "" : "s"} recorded — stock updated.`
+        `${created.length} sale${created.length === 1 ? "" : "s"} recorded — stock updated.`
       );
       setShowConfirm(false);
       setTicketLines([]);
@@ -914,10 +805,6 @@ export default function SoldPage() {
           </Button>
         }
       />
-
-      {inquiryNotice && (
-        <InquiryNoticeCard inquiry={inquiryNotice} onDismiss={() => setInquiryNotice(null)} />
-      )}
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
         <Container className="min-w-0">
