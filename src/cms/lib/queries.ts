@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, QueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, type InquiryListParams } from "./api";
 
 export const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
@@ -119,4 +119,21 @@ export function useDashboardSalesStats(params: SalesStatsParams) {
 
 export function invalidateDashboard() {
   void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+}
+
+export const inquiryKeys = {
+  all: ["inquiries"] as const,
+  list: (params: InquiryListParams) => ["inquiries", "list", params] as const,
+};
+
+export function useInquiries(params: InquiryListParams) {
+  return useQuery({
+    queryKey: inquiryKeys.list(params),
+    queryFn: () => api.listInquiries(params),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function invalidateInquiries() {
+  void queryClient.invalidateQueries({ queryKey: inquiryKeys.all });
 }

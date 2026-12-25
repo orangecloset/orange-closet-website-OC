@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
+import { normalizeInquiryRef } from "../lib/inquiries.js";
 import { flattenStock, insertMovements, resolveChangedBy } from "../lib/stock-movements.js";
 import type { MovementInput } from "../lib/stock-movements.js";
 import type { Env } from "../env.js";
@@ -397,6 +398,7 @@ app.post("/bulk", async (c) => {
       customerEmail?: string;
       itemCode?: string;
     }>;
+    inquiryRef?: string;
   }>();
 
   const items = body?.items;
@@ -477,6 +479,54 @@ app.post("/bulk", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   const fallbackChangedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
 
+  const rawInquiryRef = body.inquiryRef;
+  let inquiryRef: string | null = null;
+  if (rawInquiryRef !== undefined && rawInquiryRef !== null && rawInquiryRef !== "") {
+    inquiryRef = normalizeInquiryRef(rawInquiryRef);
+    if (!inquiryRef) {
+      return c.json({ error: "Invalid inquiry reference" }, 400);
+    }
+  }
+
+  const claimedAt = new Date();
+  if (inquiryRef) {
+    const claimed = await db
+      .update(schema.inquiries)
+      .set({
+        status: "handled",
+        handledAt: claimedAt,
+        handledBy: fallbackChangedBy,
+        handledByUserId: authUser?.id ?? null,
+        receiptNo: null,
+      })
+      .where(
+        and(
+          eq(schema.inquiries.ref, inquiryRef),
+          eq(schema.inquiries.status, "open"),
+          gt(schema.inquiries.expiresAt, claimedAt)
+        )
+      )
+      .returning({ ref: schema.inquiries.ref });
+    if (claimed.length === 0) {
+      const [existingInquiry] = await db
+        .select()
+        .from(schema.inquiries)
+        .where(eq(schema.inquiries.ref, inquiryRef))
+        .limit(1);
+      if (!existingInquiry) return c.json({ error: "Inquiry not found" }, 404);
+      if (existingInquiry.status === "handled") {
+        const receipt = existingInquiry.receiptNo
+          ? ` (receipt ${existingInquiry.receiptNo})`
+          : "";
+        return c.json(
+          { error: `Inquiry ${inquiryRef} was already handled${receipt}.` },
+          409
+        );
+      }
+      return c.json({ error: `Inquiry ${inquiryRef} has expired.` }, 410);
+    }
+  }
+
   const runningStock = new Map<string, Map<string, number>>();
   for (const [productId, stock] of stockByProduct) {
     runningStock.set(productId, new Map(stock));
@@ -485,81 +535,118 @@ app.post("/bulk", async (c) => {
   const createdRows: SaleRow[] = [];
   const movements: MovementInput[] = [];
 
-  for (const item of items) {
-    let soldAt: Date | null = null;
-    if (item.soldAt !== undefined && item.soldAt !== null && item.soldAt !== "") {
-      soldAt = new Date(item.soldAt);
-    }
+  try {
+    for (const item of items) {
+      let soldAt: Date | null = null;
+      if (item.soldAt !== undefined && item.soldAt !== null && item.soldAt !== "") {
+        soldAt = new Date(item.soldAt);
+      }
 
-    const productRow = productMap.get(item.productId!)!;
-    const stock = runningStock.get(item.productId!)!;
-    const variantKey = `${item.colorName}::${item.size}`;
-    const prevStock = stock.get(variantKey) ?? 0;
+      const productRow = productMap.get(item.productId!)!;
+      const stock = runningStock.get(item.productId!)!;
+      const variantKey = `${item.colorName}::${item.size}`;
+      const prevStock = stock.get(variantKey) ?? 0;
 
-    const [row] = await db
-      .insert(schema.sales)
-      .values({
-        id: item.id!,
-        receiptNo: sql`'RCPT-' || lpad(((select coalesce(max(nullif(regexp_replace(receipt_no, '[^0-9]', '', 'g'), '')::int), 0) from ${schema.sales}) + 1)::text, 4, '0')`,
+      const [row] = await db
+        .insert(schema.sales)
+        .values({
+          id: item.id!,
+          receiptNo: sql`'RCPT-' || lpad(((select coalesce(max(nullif(regexp_replace(receipt_no, '[^0-9]', '', 'g'), '')::int), 0) from ${schema.sales}) + 1)::text, 4, '0')`,
+          productId: item.productId!,
+          productName: item.productName!,
+          productImage: optionalText(item.productImage, 2048),
+          productSections: (productRow.sections ?? []) as { title: string; body: string }[],
+          colorName: item.colorName!,
+          size: item.size!,
+          quantity: item.quantity!,
+          price: item.price!,
+          soldAt,
+          soldBy: optionalText(item.soldBy),
+          paymentMethod: optionalText(item.paymentMethod),
+          customerName: optionalText(item.customerName),
+          customerPhone: optionalText(item.customerPhone),
+          customerEmail: optionalText(item.customerEmail),
+          itemCode: optionalText(item.itemCode),
+        })
+        .returning();
+
+      await db.execute(sql`
+        update ${schema.products} set
+          colors = (
+            select coalesce(jsonb_agg(
+              case when c->>'name' = ${item.colorName} then
+                jsonb_set(c, '{sizes}', (
+                  select coalesce(jsonb_agg(
+                    case when s->>'size' = ${item.size} then
+                      jsonb_set(s, '{stock}', to_jsonb(greatest(0, (s->>'stock')::int - ${item.quantity})))
+                    else s end
+                    order by sord
+                  ), '[]'::jsonb)
+                  from jsonb_array_elements(c->'sizes') with ordinality as st(s, sord)
+                ))
+              else c end
+              order by cord
+            ), '[]'::jsonb)
+            from jsonb_array_elements(${schema.products.colors}) with ordinality as ct(c, cord)
+          ),
+          updated_at = now()
+        where id = ${item.productId}
+      `);
+
+      const newStock = Math.max(0, prevStock - item.quantity!);
+      stock.set(variantKey, newStock);
+      createdRows.push(row);
+      movements.push({
         productId: item.productId!,
         productName: item.productName!,
-        productImage: optionalText(item.productImage, 2048),
-        productSections: (productRow.sections ?? []) as { title: string; body: string }[],
         colorName: item.colorName!,
         size: item.size!,
-        quantity: item.quantity!,
-        price: item.price!,
-        soldAt,
-        soldBy: optionalText(item.soldBy),
-        paymentMethod: optionalText(item.paymentMethod),
-        customerName: optionalText(item.customerName),
-        customerPhone: optionalText(item.customerPhone),
-        customerEmail: optionalText(item.customerEmail),
-        itemCode: optionalText(item.itemCode),
-      })
-      .returning();
+        prevStock,
+        newStock,
+        kind: "sale",
+        reason: null,
+        changedBy: optionalText(item.soldBy) ?? fallbackChangedBy,
+        ref: row.receiptNo || null,
+      });
+    }
 
-    await db.execute(sql`
-      update ${schema.products} set
-        colors = (
-          select coalesce(jsonb_agg(
-            case when c->>'name' = ${item.colorName} then
-              jsonb_set(c, '{sizes}', (
-                select coalesce(jsonb_agg(
-                  case when s->>'size' = ${item.size} then
-                    jsonb_set(s, '{stock}', to_jsonb(greatest(0, (s->>'stock')::int - ${item.quantity})))
-                  else s end
-                  order by sord
-                ), '[]'::jsonb)
-                from jsonb_array_elements(c->'sizes') with ordinality as st(s, sord)
-              ))
-            else c end
-            order by cord
-          ), '[]'::jsonb)
-          from jsonb_array_elements(${schema.products.colors}) with ordinality as ct(c, cord)
-        ),
-        updated_at = now()
-      where id = ${item.productId}
-    `);
+    await insertMovements(c.env, movements);
 
-    const newStock = Math.max(0, prevStock - item.quantity!);
-    stock.set(variantKey, newStock);
-    createdRows.push(row);
-    movements.push({
-      productId: item.productId!,
-      productName: item.productName!,
-      colorName: item.colorName!,
-      size: item.size!,
-      prevStock,
-      newStock,
-      kind: "sale",
-      reason: null,
-      changedBy: optionalText(item.soldBy) ?? fallbackChangedBy,
-      ref: row.receiptNo || null,
-    });
+    if (inquiryRef) {
+      const receiptNos = createdRows
+        .map((row) => row.receiptNo)
+        .filter((value): value is string => Boolean(value));
+      await db
+        .update(schema.inquiries)
+        .set({ receiptNo: receiptNos.join(", ") || null })
+        .where(eq(schema.inquiries.ref, inquiryRef));
+    }
+  } catch (err) {
+    console.error("[sales] bulk create failed", err);
+    if (inquiryRef) {
+      try {
+        await db
+          .update(schema.inquiries)
+          .set({
+            status: "open",
+            handledAt: null,
+            handledBy: null,
+            handledByUserId: null,
+            receiptNo: null,
+          })
+          .where(
+            and(
+              eq(schema.inquiries.ref, inquiryRef),
+              eq(schema.inquiries.status, "handled"),
+              eq(schema.inquiries.handledAt, claimedAt)
+            )
+          );
+      } catch (revertErr) {
+        console.error("[sales] failed to revert inquiry claim", revertErr);
+      }
+    }
+    return c.json({ error: "Couldn't record the sales. Please try again." }, 500);
   }
-
-  await insertMovements(c.env, movements);
 
   return c.json({ data: createdRows.map(toApiSale), count: createdRows.length }, 201);
 });

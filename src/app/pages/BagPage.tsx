@@ -7,6 +7,7 @@ import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
 import { getCatalogMode } from "../lib/access";
 import { buildMessengerUrl } from "../lib/messenger";
+import { createInquiry } from "../lib/inquiries";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { usePageTitle } from "../hooks/usePageTitle";
 import ImageWithFallback from "../components/ImageWithFallback";
@@ -21,6 +22,9 @@ export default function BagPage() {
   const { getProduct, settings } = useCatalog();
   const bag = useBag();
   const [copied, setCopied] = useState(false);
+  const [inquiring, setInquiring] = useState(false);
+  const [inquiryError, setInquiryError] = useState<string | null>(null);
+  const [lastRef, setLastRef] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const isCustomer = getCatalogMode() === "share";
 
@@ -74,29 +78,63 @@ export default function BagPage() {
   const productUrl = (productId: string): string =>
     `${window.location.origin}/products/${encodeURIComponent(productId)}`;
 
-  const handleInquire = () => {
-    if (!canInquire) return;
-    const lines = validItems.map((entry, index) => {
-      const { product, color, item, quantity } = entry;
-      if (!product || !color) return "";
-      const sizeLabel = item.size ? ` (Size: ${item.size})` : "";
-      return [
-        `${index + 1}. ${product.name} - ${color.name}${sizeLabel}`,
-        `Price: ${product.price}`,
-        `Quantity: ${quantity}`,
-        `Link: ${productUrl(product.id)}`,
+  const handleInquire = async () => {
+    if (!canInquire || inquiring) return;
+    setInquiring(true);
+    setInquiryError(null);
+    try {
+      const { ref } = await createInquiry(
+        validItems.map(({ item, quantity }) => ({
+          productId: item.productId,
+          colorName: item.colorName,
+          size: item.size,
+          quantity,
+        }))
+      );
+      setLastRef(ref);
+
+      const lines = validItems.map((entry, index) => {
+        const { product, color, item, quantity } = entry;
+        if (!product || !color) return "";
+        const variant = [color.name, item.size].filter(Boolean).join(" / ");
+        return [
+          `${index + 1}. ${product.name} — ${variant} ×${quantity} — ${product.price}`,
+          `   ${productUrl(product.id)}`,
+        ].join("\n");
+      });
+      const message = [
+        "Hi! I'd like to inquire about these items:",
+        `Ref: ${ref}`,
+        ...lines.filter(Boolean),
       ].join("\n");
-    });
-    const message = `I'm interested in these products:\n\n${lines.join("\n\n")}`;
-    const url = buildMessengerUrl(messengerUrl, message);
-    void copyTextToClipboard(message).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
-    });
-    if (url) {
-      window.open(url, "_blank", "noopener,noreferrer");
+
+      const url = buildMessengerUrl(messengerUrl, message);
+      void copyTextToClipboard(message).then((ok) => {
+        if (!ok) return;
+        setCopied(true);
+        if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
+      });
+      if (url) {
+        const opened = window.open(url, "_blank");
+        if (opened) {
+          try {
+            opened.opener = null;
+          } catch {
+            /* ignore */
+          }
+        } else {
+          window.location.href = url;
+        }
+      }
+    } catch (err) {
+      setInquiryError(
+        err instanceof Error
+          ? err.message
+          : "Couldn't start your inquiry. Please try again."
+      );
+    } finally {
+      setInquiring(false);
     }
   };
 
@@ -273,20 +311,23 @@ export default function BagPage() {
 
           <button
             type="button"
-            onClick={handleInquire}
-            disabled={!canInquire}
+            onClick={() => void handleInquire()}
+            disabled={!canInquire || inquiring}
             className={`mt-6 w-full inline-flex items-center justify-center border px-6 py-3 text-xs uppercase tracking-widest transition-colors ${
-              canInquire
+              canInquire && !inquiring
                 ? "border-black bg-black text-white hover:bg-white hover:text-black"
                 : "border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed"
             }`}
           >
-            Inquire Now
+            {inquiring ? "Starting Inquiry…" : "Inquire Now"}
           </button>
 
+          {inquiryError && (
+            <p className="mt-3 text-xs text-red-700">{inquiryError}</p>
+          )}
           {copied && (
             <p className="mt-3 text-xs text-gray-600">
-              Inquiry message copied to clipboard.
+              {lastRef ? `Inquiry ${lastRef} — ` : ""}message copied to clipboard.
             </p>
           )}
           {!messengerUrl && (
@@ -301,9 +342,9 @@ export default function BagPage() {
             </p>
           )}
           <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
-            You'll be redirected to Messenger with your selected items
-            pre-filled. Final price and availability will be confirmed by the
-            store.
+            You'll be redirected to Messenger with your reference number and
+            selected items pre-filled. Final price and availability will be
+            confirmed by the store.
           </p>
         </aside>
       </div>

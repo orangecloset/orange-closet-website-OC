@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Search, ShoppingBag, ArrowLeft, ListFilter, Loader2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Search, ShoppingBag, ArrowLeft, ListFilter, Loader2, X, Inbox } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import type { CmsProduct } from "../../data/store-types";
-import { randomString } from "../lib/utils";
-import { apiErrorMessage, type SaleInput } from "../lib/api";
-import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
+import { formatDateTime, randomString } from "../lib/utils";
+import { api, apiErrorMessage, type Inquiry, type SaleInput } from "../lib/api";
+import { invalidateInquiries, invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
 import { parsePrice, downloadReceiptPdf } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
 import { productColorCss } from "../../data/products";
@@ -64,6 +65,93 @@ function createBatchLine(product: CmsProduct): BatchLine | null {
   };
 }
 
+function formatPeso(value: number): string {
+  return `₱${value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function splitReceipts(receiptNo: string | null): string[] {
+  if (!receiptNo) return [];
+  return receiptNo
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function InquiryNoticeCard({
+  inquiry,
+  onDismiss,
+}: {
+  inquiry: Inquiry;
+  onDismiss: () => void;
+}) {
+  const handled = inquiry.status === "handled";
+  const receipts = splitReceipts(inquiry.receiptNo);
+
+  return (
+    <div
+      className={`mx-4 mt-4 rounded-md border px-4 py-3 sm:mx-6 ${
+        handled
+          ? "border-[var(--border-base)] bg-[var(--bg-subtle)]"
+          : "border-orange-300 bg-orange-50"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge color={handled ? "blue" : "orange"} size="xsmall">
+              {handled ? "Handled" : "Expired"}
+            </Badge>
+            <span className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]">
+              {inquiry.ref}
+            </span>
+          </div>
+          {handled ? (
+            <p className="mt-1.5 text-xs text-[var(--fg-muted)]">
+              This inquiry was already handled
+              {inquiry.handledAt ? ` on ${formatDateTime(inquiry.handledAt)}` : ""}
+              {inquiry.handledBy ? ` by ${inquiry.handledBy}` : ""}. It is read-only — receipt details are below.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-xs text-[var(--fg-muted)]">
+              This inquiry expired on {formatDateTime(inquiry.expiresAt)} and can no longer be loaded into a sale.
+            </p>
+          )}
+          {receipts.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-[var(--fg-muted)]">
+                Receipt{receipts.length > 1 ? "s" : ""}:
+              </span>
+              {receipts.map((receipt) => (
+                <Badge key={receipt} color="grey" size="xsmall" className="font-mono">
+                  {receipt}
+                </Badge>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-xs text-[var(--fg-muted)]">
+            {inquiry.itemCount} item{inquiry.itemCount === 1 ? "" : "s"} ·{" "}
+            {inquiry.totalUnits} unit{inquiry.totalUnits === 1 ? "" : "s"} ·{" "}
+            <span className="font-medium text-[var(--fg-base)]">
+              {formatPeso(inquiry.totalValue)}
+            </span>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss inquiry notice"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function SoldPage() {
   const { recordSale, recordBulkSale, settings, types } = useCms();
   const { showToast } = useToast();
@@ -91,6 +179,15 @@ export default function SoldPage() {
   const [batchMode, setBatchMode] = useState(false);
   const [batchLines, setBatchLines] = useState<BatchLine[]>([]);
   const [showBatchConfirm, setShowBatchConfirm] = useState(false);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [loadRefInput, setLoadRefInput] = useState("");
+  const [loadingInquiry, setLoadingInquiry] = useState(false);
+  const loadingInquiryRef = useRef(false);
+  const [loadedInquiry, setLoadedInquiry] = useState<Inquiry | null>(null);
+  const [inquiryNotice, setInquiryNotice] = useState<Inquiry | null>(null);
+  const [inquiryWarnings, setInquiryWarnings] = useState<string[]>([]);
+  const autoLoadedRefRef = useRef<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
@@ -187,6 +284,8 @@ export default function SoldPage() {
     setBatchMode(false);
     setBatchLines([]);
     setShowBatchConfirm(false);
+    setLoadedInquiry(null);
+    setInquiryWarnings([]);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -272,6 +371,158 @@ export default function SoldPage() {
     setCustomerEmail("");
   };
 
+  const loadInquiry = async (rawRef: string): Promise<void> => {
+    const ref = rawRef.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!ref) {
+      showToast("Enter an inquiry ref.", false, "error");
+      return;
+    }
+    if (loadingInquiryRef.current) return;
+    loadingInquiryRef.current = true;
+    setLoadingInquiry(true);
+    try {
+      const inquiry = await api.getInquiry(ref);
+
+      if (inquiry.status === "handled") {
+        setInquiryNotice(inquiry);
+        setLoadedInquiry(null);
+        setInquiryWarnings([]);
+        setLoadRefInput("");
+        showToast(`Inquiry ${inquiry.ref} was already handled — it is read-only.`);
+        return;
+      }
+      if (inquiry.status === "expired") {
+        setInquiryNotice(inquiry);
+        setLoadedInquiry(null);
+        setInquiryWarnings([]);
+        setLoadRefInput("");
+        showToast(`Inquiry ${inquiry.ref} has expired.`, false, "error");
+        return;
+      }
+
+      const productIds = Array.from(
+        new Set(inquiry.items.map((item) => item.productId))
+      );
+      const productMap = new Map<string, CmsProduct>();
+      for (let i = 0; i < productIds.length; i += 30) {
+        const chunk = productIds.slice(i, i + 30);
+        const res = await api.getProductsByIds(chunk);
+        for (const p of res.data) productMap.set(p.id, p);
+      }
+
+      const warnings: string[] = [];
+      const lines: BatchLine[] = [];
+      for (const item of inquiry.items) {
+        const product = productMap.get(item.productId);
+        if (!product) {
+          warnings.push(
+            `${item.productName} (${item.colorName}${item.size ? ` / ${item.size}` : ""}) is no longer available and was skipped.`
+          );
+          continue;
+        }
+        const lineColorIndex = product.colors.findIndex(
+          (c) => c.name === item.colorName
+        );
+        const color = lineColorIndex >= 0 ? product.colors[lineColorIndex] : undefined;
+        let variant = color?.sizes?.find((vs) => vs.size === item.size);
+        if (!variant && color && (color.sizes?.length ?? 0) === 1 && !item.size) {
+          variant = color.sizes[0];
+        }
+        if (!color || !variant) {
+          warnings.push(
+            `${product.name} — ${item.colorName}${item.size ? ` / ${item.size}` : ""} is no longer available and was skipped.`
+          );
+          continue;
+        }
+        if (variant.stock <= 0) {
+          warnings.push(
+            `${product.name} — ${color.name} / ${variant.size} is out of stock (inquiry requested ${item.quantity}).`
+          );
+        } else if (variant.stock < item.quantity) {
+          warnings.push(
+            `${product.name} — ${color.name} / ${variant.size}: only ${variant.stock} in stock (inquiry requested ${item.quantity}). Reduce quantity before recording.`
+          );
+        }
+        const snapshotPrice = parsePrice(item.price);
+        const currentPrice = parsePrice(product.price);
+        if (Math.abs(snapshotPrice - currentPrice) > 0.004) {
+          warnings.push(
+            `${product.name}: price changed from ${formatPeso(snapshotPrice)} to ${formatPeso(currentPrice)}.`
+          );
+        }
+        lines.push({
+          key: `inq-${inquiry.ref}-${item.productId}-${lineColorIndex}-${variant.size}-${lines.length}`,
+          product,
+          colorIndex: lineColorIndex,
+          size: variant.size,
+          quantity: item.quantity,
+          itemCode: product.itemCode ?? "",
+        });
+      }
+
+      if (lines.length === 0) {
+        setInquiryWarnings(warnings);
+        showToast(
+          warnings[0] ?? "None of the items in this inquiry are available anymore.",
+          false,
+          "error"
+        );
+        return;
+      }
+
+      resetSharedSaleFields();
+      setQuery("");
+      setSelectedProduct(null);
+      setColorIndex(0);
+      setSelectedSize("");
+      setQuantity(1);
+      setSelectedProducts(new Map());
+      setBatchLines(lines);
+      setLoadedInquiry(inquiry);
+      setInquiryWarnings(warnings);
+      setInquiryNotice(null);
+      setShowBatchConfirm(false);
+      setBatchMode(true);
+      setLoadRefInput("");
+      showToast(
+        `Inquiry ${inquiry.ref} loaded${warnings.length > 0 ? " — review stock warnings" : ""}.`
+      );
+    } catch (err) {
+      console.error("[cms] failed to load inquiry", err);
+      showToast(
+        apiErrorMessage(err, "Couldn't load that inquiry. Check the ref and try again."),
+        false,
+        "error"
+      );
+    } finally {
+      loadingInquiryRef.current = false;
+      setLoadingInquiry(false);
+    }
+  };
+
+  const refParam = searchParams.get("ref");
+  useEffect(() => {
+    if (!refParam) {
+      autoLoadedRefRef.current = null;
+      return;
+    }
+    const normalized = refParam.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!normalized || autoLoadedRefRef.current === normalized) return;
+    autoLoadedRefRef.current = normalized;
+    void loadInquiry(normalized).finally(() => {
+      setSearchParams(
+        (prev) => {
+          if (!prev.has("ref")) return prev;
+          const next = new URLSearchParams(prev);
+          next.delete("ref");
+          return next;
+        },
+        { replace: true }
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refParam]);
+
   const selectableItems = items.filter((p) => totalStock(p) > 0);
   const allPageSelected =
     selectableItems.length > 0 &&
@@ -314,6 +565,8 @@ export default function SoldPage() {
     setQuery("");
     setBatchLines(lines);
     setSelectedProducts(new Map());
+    setLoadedInquiry(null);
+    setInquiryWarnings([]);
     setBatchMode(true);
   };
 
@@ -437,13 +690,38 @@ export default function SoldPage() {
           itemCode: line.itemCode.trim() || undefined,
         };
       });
-      const created = await recordBulkSale(inputs);
+      const activeInquiry = loadedInquiry;
+      const inquiryRef = activeInquiry?.ref;
+      const created = await recordBulkSale(inputs, inquiryRef);
+      const receiptNo =
+        created
+          .map((sale) => sale.receiptNo)
+          .filter((value): value is string => Boolean(value))
+          .join(", ") || null;
+      const completedNotice: Inquiry | null =
+        activeInquiry && inquiryRef
+          ? {
+              ...activeInquiry,
+              status: "handled",
+              handledAt: new Date().toISOString(),
+              handledBy: soldBy ?? null,
+              receiptNo,
+            }
+          : null;
       showToast(
-        `${created.length} sale${created.length === 1 ? "" : "s"} recorded — stock updated.`
+        inquiryRef
+          ? `Inquiry ${inquiryRef} handled — ${created.length} sale${created.length === 1 ? "" : "s"} recorded — stock updated.`
+          : `${created.length} sale${created.length === 1 ? "" : "s"} recorded — stock updated.`
       );
       setShowBatchConfirm(false);
       setBatchMode(false);
       setBatchLines([]);
+      if (inquiryRef) {
+        setInquiryNotice(completedNotice);
+        setLoadedInquiry(null);
+        setInquiryWarnings([]);
+        invalidateInquiries();
+      }
       resetSharedSaleFields();
       reload();
     } catch (err) {
@@ -468,8 +746,10 @@ export default function SoldPage() {
         title="Sell"
         subtitle={
           batchMode
-            ? "Record multiple sales in one go."
-            : "Search the sold item and deduct it from stock."
+            ? loadedInquiry
+              ? `Inquiry ${loadedInquiry.ref} — review the items, then record the sale.`
+              : "Record multiple sales in one go."
+            : "Search the sold item or load an inquiry ref."
         }
         actions={
           <>
@@ -492,6 +772,67 @@ export default function SoldPage() {
       <Container>
         {!product && !batchMode ? (
           <>
+            {inquiryNotice && (
+              <InquiryNoticeCard
+                inquiry={inquiryNotice}
+                onDismiss={() => setInquiryNotice(null)}
+              />
+            )}
+
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 sm:px-6">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!loadRefInput.trim() || loadingInquiry) return;
+                  void loadInquiry(loadRefInput);
+                }}
+                className="flex flex-col gap-2 sm:flex-row sm:items-center"
+              >
+                <Label htmlFor="load-inquiry-ref">
+                  <span className="flex items-center gap-1.5">
+                    <Inbox className="h-4 w-4" />
+                    Load inquiry
+                  </span>
+                </Label>
+                <div className="flex flex-1 flex-wrap items-center gap-2">
+                  <Input
+                    id="load-inquiry-ref"
+                    value={loadRefInput}
+                    onChange={(e) =>
+                      setLoadRefInput(
+                        e.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9]/g, "")
+                          .slice(0, 6)
+                      )
+                    }
+                    placeholder="Ref e.g. K7M2QX"
+                    maxLength={6}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Inquiry reference"
+                    className="w-full font-mono tracking-[0.18em] sm:w-44"
+                    disabled={loadingInquiry}
+                  />
+                  <Button
+                    variant="primary"
+                    size="base"
+                    type="submit"
+                    disabled={!loadRefInput.trim() || loadingInquiry}
+                  >
+                    {loadingInquiry ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Load inquiry"
+                    )}
+                  </Button>
+                  <span className="hidden text-xs text-[var(--fg-muted)] sm:inline">
+                    Paste the ref from the customer's message.
+                  </span>
+                </div>
+              </form>
+            </div>
+
             <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-4 sm:px-6 lg:flex-row lg:items-center">
               <div className="relative z-20 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
@@ -747,6 +1088,35 @@ export default function SoldPage() {
               onSubmit={handleBatchSubmit}
               className="flex flex-col gap-6 p-4 pb-28 sm:p-6 md:pb-6"
             >
+              {loadedInquiry && (
+                <div className="rounded-md border border-[var(--border-base)] bg-[var(--bg-subtle)] px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge color="green" size="xsmall">
+                      Inquiry
+                    </Badge>
+                    <span className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]">
+                      {loadedInquiry.ref}
+                    </span>
+                    <span className="text-xs text-[var(--fg-muted)]">
+                      Submitted {formatDateTime(loadedInquiry.createdAt)} · Expires{" "}
+                      {formatDateTime(loadedInquiry.expiresAt)}
+                    </span>
+                  </div>
+                  {inquiryWarnings.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-[var(--tag-orange-text)]">
+                      {inquiryWarnings.map((warning, index) => (
+                        <li key={index}>{warning}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="mt-2 text-xs text-[var(--fg-muted)]">
+                    Customer bag snapshot ({loadedInquiry.itemCount} item
+                    {loadedInquiry.itemCount === 1 ? "" : "s"}). Recording this
+                    sale marks the inquiry as handled.
+                  </p>
+                </div>
+              )}
+
               <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <p className="text-sm font-medium text-[var(--fg-base)]">

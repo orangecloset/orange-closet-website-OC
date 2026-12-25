@@ -98,6 +98,37 @@ export type PagedSales = {
   hasPrevPage: boolean;
 };
 
+export type InquiryItem = {
+  productId: string;
+  productName: string;
+  colorName: string;
+  size: string;
+  quantity: number;
+  price: string;
+};
+
+export type InquiryStatus = "open" | "handled" | "expired";
+
+export type Inquiry = {
+  ref: string;
+  status: InquiryStatus;
+  createdAt: string;
+  expiresAt: string;
+  handledAt: string | null;
+  handledBy: string | null;
+  receiptNo: string | null;
+  items: InquiryItem[];
+  itemCount: number;
+  totalUnits: number;
+  totalValue: number;
+};
+
+export type InquiryListParams = {
+  status?: InquiryStatus | "all";
+  search?: string;
+  limit?: number;
+};
+
 export type StockMovement = {
   id: string;
   productId: string;
@@ -222,11 +253,23 @@ export const api = {
   recordSale: (sale: SaleInput) =>
     request<RecentSale>("/api/sales", { method: "POST", body: JSON.stringify(sale) }),
 
-  recordBulkSales: (items: SaleInput[]) =>
+  recordBulkSales: (items: SaleInput[], inquiryRef?: string) =>
     request<{ data: RecentSale[]; count: number }>("/api/sales/bulk", {
       method: "POST",
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ items, ...(inquiryRef ? { inquiryRef } : {}) }),
     }),
+
+  listInquiries: (params: InquiryListParams = {}) => {
+    const q = new URLSearchParams();
+    if (params.status && params.status !== "all") q.set("status", params.status);
+    if (params.search?.trim()) q.set("search", params.search.trim());
+    if (params.limit) q.set("limit", String(params.limit));
+    const query = q.toString();
+    return request<{ data: Inquiry[] }>(`/api/inquiries${query ? `?${query}` : ""}`);
+  },
+
+  getInquiry: (ref: string) =>
+    request<Inquiry>(`/api/inquiries/${encodeURIComponent(ref.trim().toUpperCase())}`),
 
   getSaleByReceipt: (receiptNo: string) =>
     request<RecentSale>(`/api/sales/by-receipt/${encodeURIComponent(receiptNo)}`),

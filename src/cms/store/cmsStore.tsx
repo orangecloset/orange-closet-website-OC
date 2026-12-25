@@ -364,8 +364,8 @@ export function CmsProvider({ children }: { children: ReactNode }) {
     return created;
   }, []);
 
-  const recordBulkSale = useCallback(async (sales: SaleInput[]): Promise<RecentSale[]> => {
-    const result = await api.recordBulkSales(sales);
+  const recordBulkSale = useCallback(async (sales: SaleInput[], inquiryRef?: string): Promise<RecentSale[]> => {
+    const result = await api.recordBulkSales(sales, inquiryRef);
     setRecentSales((prev) => [...result.data, ...prev]);
     invalidateProducts();
     invalidateInventory();
