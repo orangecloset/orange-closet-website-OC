@@ -785,6 +785,7 @@ export default function SoldPage() {
     <div className={`flex flex-col gap-y-3 ${hasTicket ? "pb-20 lg:pb-0" : ""}`}>
       <Header
         title="Sell"
+        subtitle="Record sales"
         actions={
           <Button
             variant="secondary"
@@ -802,7 +803,7 @@ export default function SoldPage() {
         }
       />
 
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_440px]">
         <Container className="min-w-0">
           <div className="flex flex-col gap-2 px-4 py-3 sm:px-6 md:flex-row md:items-center">
             <div className="relative z-20 flex-1">

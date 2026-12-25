@@ -12,7 +12,7 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { createPortal } from "react-dom";
-import { Check, CheckCircle2, EllipsisVertical, Eye, EyeOff, ChevronRight, Loader2 } from "lucide-react";
+import { Check, CheckCircle2, EllipsisVertical, Eye, EyeOff, ChevronRight, Loader2, X } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { ToastContext, type ToastType } from "../store/toastContext";
@@ -546,9 +546,19 @@ export function Modal({
         aria-label={title}
         className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-xl bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none sm:max-h-full sm:rounded-xl"
       >
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 sm:px-6">
-          <h3 className="text-lg font-medium text-[var(--fg-base)]">{title}</h3>
-          {description && <p className="mt-1 text-sm text-[var(--fg-subtle)]">{description}</p>}
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 sm:px-6 flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-medium text-[var(--fg-base)]">{title}</h3>
+            {description && <p className="mt-1 text-sm text-[var(--fg-subtle)]">{description}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md p-1.5 text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
         {footer && (
