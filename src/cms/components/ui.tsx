@@ -525,7 +525,7 @@ export function Modal({
   children,
   footer,
   bodyClassName,
-  size = "default",
+  fullScreen = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -534,13 +534,18 @@ export function Modal({
   children?: ReactNode;
   footer?: ReactNode;
   bodyClassName?: string;
-  size?: "default" | "wide";
+  fullScreen?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, open, onClose);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
+    <div
+      className={cn(
+        "fixed inset-0 z-50 flex justify-center",
+        fullScreen ? "items-stretch" : "items-end sm:items-center sm:p-4"
+      )}
+    >
       <div className="absolute inset-0 bg-[var(--bg-overlay)]" onClick={onClose} aria-hidden />
       <div
         ref={dialogRef}
@@ -549,8 +554,10 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-xl bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none sm:max-h-full sm:rounded-xl",
-          size === "wide" ? "max-w-md sm:max-w-[calc(100vw-2rem)]" : "max-w-md md:max-w-xl"
+          "relative flex w-full flex-col overflow-hidden bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none",
+          fullScreen
+            ? "h-[100dvh] max-h-[100dvh] max-w-none rounded-none"
+            : "max-h-[90dvh] max-w-md rounded-t-xl sm:max-h-full sm:rounded-xl md:max-w-xl"
         )}
       >
         <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 sm:px-6 flex items-center justify-between">

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import type { CmsProduct } from "../../data/store-types";
@@ -138,7 +138,6 @@ function SaleTicket({
   customerName,
   customerPhone,
   customerEmail,
-  customerOpen,
   total,
   totalUnits,
   recording,
@@ -147,10 +146,8 @@ function SaleTicket({
   onCustomerNameChange,
   onCustomerPhoneChange,
   onCustomerEmailChange,
-  onToggleCustomer,
   onQuantityChange,
   onRemoveLine,
-  onClear,
   onSubmit,
 }: {
   idPrefix: string;
@@ -163,7 +160,6 @@ function SaleTicket({
   customerName: string;
   customerPhone: string;
   customerEmail: string;
-  customerOpen: boolean;
   total: number;
   totalUnits: number;
   recording: boolean;
@@ -172,10 +168,8 @@ function SaleTicket({
   onCustomerNameChange: (value: string) => void;
   onCustomerPhoneChange: (value: string) => void;
   onCustomerEmailChange: (value: string) => void;
-  onToggleCustomer: () => void;
   onQuantityChange: (key: string, value: number | "") => void;
   onRemoveLine: (key: string) => void;
-  onClear: () => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
   if (lines.length === 0) {
@@ -195,27 +189,22 @@ function SaleTicket({
 
   return (
     <form id={`${idPrefix}-form`} onSubmit={onSubmit} className="flex flex-col">
-      <div className="flex items-center justify-between gap-2 px-4 py-3">
-        <div className="min-w-0">
-          {inquiry ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge color="green" size="xsmall">Inquiry</Badge>
-              <span className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]">
-                {inquiry.ref}
-              </span>
-            </div>
-          ) : (
-            desktop && <h3 className="text-sm font-medium text-[var(--fg-base)]">Current sale</h3>
-          )}
+      {(inquiry || desktop) && (
+        <div className="flex items-center gap-2 px-4 py-3">
+          <div className="min-w-0">
+            {inquiry ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge color="green" size="xsmall">Inquiry</Badge>
+                <span className="font-mono text-sm font-semibold tracking-[0.18em] text-[var(--fg-base)]">
+                  {inquiry.ref}
+                </span>
+              </div>
+            ) : (
+              desktop && <h3 className="text-sm font-medium text-[var(--fg-base)]">Current sale</h3>
+            )}
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onClear}
-          className="shrink-0 rounded-md px-1.5 py-1 text-xs text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-        >
-          Clear
-        </button>
-      </div>
+      )}
 
       {inquiry && warnings.length > 0 && (
         <div className="mx-4 mb-3 rounded-md border border-orange-300 bg-orange-50 px-3 py-2 text-xs text-[var(--tag-orange-text)]">
@@ -325,91 +314,40 @@ function SaleTicket({
           </div>
         </div>
 
-        {desktop ? (
-          <div className="mt-3 flex flex-col gap-3">
-            <p className="text-sm font-medium text-[var(--fg-base)]">Customer</p>
-            <div>
-              <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
-              <Input
-                id={`${idPrefix}-customer-name`}
-                value={customerName}
-                onChange={(e) => onCustomerNameChange(e.target.value)}
-                placeholder="Walk-in customer"
-                className="mt-1.5"
-              />
-            </div>
-            <div>
-              <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
-              <Input
-                id={`${idPrefix}-customer-phone`}
-                value={customerPhone}
-                onChange={(e) => onCustomerPhoneChange(e.target.value)}
-                placeholder="09XX XXX XXXX"
-                className="mt-1.5"
-              />
-            </div>
-            <div>
-              <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
-              <Input
-                id={`${idPrefix}-customer-email`}
-                type="email"
-                value={customerEmail}
-                onChange={(e) => onCustomerEmailChange(e.target.value)}
-                placeholder="customer@example.com"
-                className="mt-1.5"
-              />
-            </div>
+        <div className="mt-3 flex flex-col gap-3">
+          <p className="text-sm font-medium text-[var(--fg-base)]">Customer</p>
+          <div>
+            <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
+            <Input
+              id={`${idPrefix}-customer-name`}
+              value={customerName}
+              onChange={(e) => onCustomerNameChange(e.target.value)}
+              placeholder="Walk-in customer"
+              className="mt-1.5"
+            />
           </div>
-        ) : (
-          <div className="mt-3">
-            <button
-              type="button"
-              onClick={onToggleCustomer}
-              aria-expanded={customerOpen}
-              className="flex w-full items-center justify-between rounded-md py-1 text-left text-sm font-medium text-[var(--fg-base)]"
-            >
-              <span>Customer</span>
-              <ChevronDown
-                className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${customerOpen ? "rotate-180" : ""}`}
-              />
-            </button>
-            {customerOpen && (
-              <div className="mt-2 flex flex-col gap-3">
-                <div>
-                  <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
-                  <Input
-                    id={`${idPrefix}-customer-name`}
-                    value={customerName}
-                    onChange={(e) => onCustomerNameChange(e.target.value)}
-                    placeholder="Walk-in customer"
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
-                  <Input
-                    id={`${idPrefix}-customer-phone`}
-                    value={customerPhone}
-                    onChange={(e) => onCustomerPhoneChange(e.target.value)}
-                    placeholder="09XX XXX XXXX"
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
-                  <Input
-                    id={`${idPrefix}-customer-email`}
-                    type="email"
-                    value={customerEmail}
-                    onChange={(e) => onCustomerEmailChange(e.target.value)}
-                    placeholder="customer@example.com"
-                    className="mt-1.5"
-                  />
-                </div>
-              </div>
-            )}
+          <div>
+            <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
+            <Input
+              id={`${idPrefix}-customer-phone`}
+              value={customerPhone}
+              onChange={(e) => onCustomerPhoneChange(e.target.value)}
+              placeholder="09XX XXX XXXX"
+              className="mt-1.5"
+            />
           </div>
-        )}
+          <div>
+            <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
+            <Input
+              id={`${idPrefix}-customer-email`}
+              type="email"
+              value={customerEmail}
+              onChange={(e) => onCustomerEmailChange(e.target.value)}
+              placeholder="customer@example.com"
+              className="mt-1.5"
+            />
+          </div>
+        </div>
       </div>
 
       <div className="border-t border-[var(--border-subtle)] px-4 py-3">
@@ -446,7 +384,6 @@ export default function SoldPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
-  const [customerOpen, setCustomerOpen] = useState(false);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -505,7 +442,6 @@ export default function SoldPage() {
     setCustomerName("");
     setCustomerPhone("");
     setCustomerEmail("");
-    setCustomerOpen(false);
   };
 
   const ticketTotals = useMemo(() => {
@@ -618,15 +554,6 @@ export default function SoldPage() {
       setActiveInquiry(null);
       setInquiryWarnings([]);
     }
-  };
-
-  const clearTicket = () => {
-    setTicketLines([]);
-    setActiveInquiry(null);
-    setInquiryWarnings([]);
-    setShowConfirm(false);
-    setMobileTicketOpen(false);
-    resetSaleFields();
   };
 
   const applyInquiry = (inquiry: Inquiry, lines: TicketLine[], warnings: string[]) => {
@@ -811,7 +738,6 @@ export default function SoldPage() {
       customerName={customerName}
       customerPhone={customerPhone}
       customerEmail={customerEmail}
-      customerOpen={customerOpen}
       total={ticketTotals.total}
       totalUnits={ticketTotals.units}
       recording={recording}
@@ -820,10 +746,8 @@ export default function SoldPage() {
       onCustomerNameChange={setCustomerName}
       onCustomerPhoneChange={setCustomerPhone}
       onCustomerEmailChange={setCustomerEmail}
-      onToggleCustomer={() => setCustomerOpen((open) => !open)}
       onQuantityChange={updateLineQuantity}
       onRemoveLine={removeLine}
-      onClear={clearTicket}
       onSubmit={handleRecordSubmit}
     />
   );
@@ -1275,8 +1199,8 @@ export default function SoldPage() {
         open={mobileTicketOpen && hasTicket}
         onClose={() => setMobileTicketOpen(false)}
         title="Current sale"
-        bodyClassName="no-scrollbar"
-        size="wide"
+        bodyClassName="no-scrollbar !p-0"
+        fullScreen
       >
         {renderTicket("mobile-ticket")}
       </Modal>
