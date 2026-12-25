@@ -210,7 +210,7 @@ function SaleTicket({
         </div>
       )}
 
-      <div className={desktop ? "min-h-0 flex-1 overflow-y-auto" : ""}>
+      <div className={desktop ? "slim-scrollbar min-h-0 flex-1 overflow-y-auto" : ""}>
         {inquiry && warnings.length > 0 && (
           <div className="mx-4 mt-3 rounded-md border border-orange-300 bg-orange-50 px-3 py-2 text-xs text-[var(--tag-orange-text)] sm:mx-6 lg:mx-4">
             <ul className="list-disc space-y-1 pl-4">
@@ -786,8 +786,8 @@ export default function SoldPage() {
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_440px]">
         <Container className="min-w-0">
-          <div className="flex flex-col gap-2 px-4 py-3 sm:px-6 md:flex-row md:items-center">
-            <div className="relative z-20 flex-1">
+          <div className="flex flex-col gap-2 px-4 py-3 sm:px-6 xl:flex-row xl:items-center">
+            <div className="relative z-20 min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
               <Input
                 value={query}
@@ -838,7 +838,7 @@ export default function SoldPage() {
                 </div>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
+            <div className="grid grid-cols-2 gap-2 xl:flex xl:items-center">
               <Select
                 value={typeFilter}
                 onChange={(e) => {
@@ -846,7 +846,7 @@ export default function SoldPage() {
                   setCategoryFilter("all");
                 }}
                 aria-label="Category"
-                className="w-full md:w-40"
+                className="w-full xl:w-36"
               >
                 <option value="all">All categories</option>
                 {types.map((type) => (
@@ -860,7 +860,7 @@ export default function SoldPage() {
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 aria-label="Subcategory"
                 disabled={categoryOptions.length === 0}
-                className="w-full md:w-44"
+                className="w-full xl:w-40"
               >
                 <option value="all">
                   {typeFilter === "all"

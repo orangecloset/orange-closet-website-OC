@@ -424,6 +424,19 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
             <div className="flex-1" />
             <a
               href="/"
+              onClick={() => {
+                window.scrollTo(0, 0);
+                try {
+                  const raw = sessionStorage.getItem("scroll-positions");
+                  if (raw) {
+                    const positions = JSON.parse(raw) as Record<string, number>;
+                    positions["/"] = 0;
+                    sessionStorage.setItem("scroll-positions", JSON.stringify(positions));
+                  }
+                } catch {
+                  // Ignore storage errors
+                }
+              }}
               className={
                 headerSubtitle
                   ? "absolute left-1/2 -translate-x-1/2 top-3.5 sm:top-3 flex flex-col items-center"
