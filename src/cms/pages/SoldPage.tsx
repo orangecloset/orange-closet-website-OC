@@ -15,12 +15,6 @@ import { Badge, Button, Container, Header, Input, Label, MobileList, Modal, Sele
 const PAGE_SIZE = 30;
 const SEARCH_DEBOUNCE_MS = 350;
 
-const AVAILABILITY_FILTERS = [
-  { key: "all", label: "All stock" },
-  { key: "available", label: "Available", apiValue: "available" },
-  { key: "soldout", label: "Sold out", apiValue: "soldout" },
-];
-
 type TicketLine = {
   key: string;
   product: CmsProduct;
@@ -395,7 +389,7 @@ export default function SoldPage() {
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [availabilityFilter, setAvailabilityFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
 
   const [ticketLines, setTicketLines] = useState<TicketLine[]>([]);
@@ -437,12 +431,14 @@ export default function SoldPage() {
   const suggestionsQuery = useProductSuggestions(debouncedQuery);
   const suggestions = suggestionsQuery.data?.data ?? [];
 
-  const availabilityApi =
-    AVAILABILITY_FILTERS.find((f) => f.key === availabilityFilter)?.apiValue ?? "";
+  const categoryOptions = useMemo(
+    () => (typeFilter === "all" ? [] : types.find((t) => t.slug === typeFilter)?.categories ?? []),
+    [types, typeFilter]
+  );
 
   const productsQuery = usePagedProducts({
     page,
-    availability: availabilityApi,
+    category: categoryFilter,
     type: typeFilter,
     limit: PAGE_SIZE,
   });
@@ -453,7 +449,7 @@ export default function SoldPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [availabilityFilter, typeFilter]);
+  }, [categoryFilter, typeFilter]);
 
   const resetSaleFields = () => {
     setSoldDate(todayIso());
@@ -862,40 +858,51 @@ export default function SoldPage() {
             </div>
             <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
               <Select
-                value={availabilityFilter}
-                onChange={(e) => setAvailabilityFilter(e.target.value)}
-                aria-label="Stock availability"
-                className="w-full md:w-36"
-              >
-                {AVAILABILITY_FILTERS.map((filter) => (
-                  <option key={filter.key} value={filter.key}>
-                    {filter.label}
-                  </option>
-                ))}
-              </Select>
-              <Select
                 value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                aria-label="Product type"
+                onChange={(e) => {
+                  setTypeFilter(e.target.value);
+                  setCategoryFilter("all");
+                }}
+                aria-label="Category"
                 className="w-full md:w-40"
               >
-                <option value="all">All types</option>
+                <option value="all">All categories</option>
                 {types.map((type) => (
                   <option key={type.slug} value={type.slug}>
                     {type.label}
                   </option>
                 ))}
               </Select>
+              <Select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Subcategory"
+                disabled={categoryOptions.length === 0}
+                className="w-full md:w-44"
+              >
+                <option value="all">
+                  {typeFilter === "all"
+                    ? "Select a category first"
+                    : categoryOptions.length === 0
+                      ? "No subcategories"
+                      : "All subcategories"}
+                </option>
+                {categoryOptions.map((category) => (
+                  <option key={category.slug} value={category.slug}>
+                    {category.label}
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
 
-          <div className="hidden md:block">
-            <table className="w-full text-left">
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[560px] table-fixed text-left">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
-                  <th className="px-6 py-2.5 font-medium">Product</th>
-                  <th className="w-32 px-6 py-2.5 font-medium">Price</th>
-                  <th className="w-28 px-6 py-2.5 font-medium">Stock</th>
+                  <th className="w-[64%] py-2.5 pl-6 pr-3 font-medium">Product</th>
+                  <th className="w-[18%] px-3 py-2.5 font-medium">Price</th>
+                  <th className="w-[18%] py-2.5 pl-3 pr-6 font-medium">Stock</th>
                 </tr>
               </thead>
               <tbody>
@@ -920,8 +927,8 @@ export default function SoldPage() {
                         onClick={() => openAddProduct(p)}
                         className="cursor-pointer border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
                       >
-                        <td className="px-6 py-3">
-                          <div className="flex items-center gap-3">
+                        <td className="py-3 pl-6 pr-3">
+                          <div className="flex min-w-0 items-center gap-3">
                             {thumb ? (
                               <img
                                 src={thumb}
@@ -933,11 +940,13 @@ export default function SoldPage() {
                                 <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
                               </div>
                             )}
-                            <p className="min-w-0 truncate text-sm text-[var(--fg-base)]">{p.name}</p>
+                            <p className="min-w-0 flex-1 truncate text-sm text-[var(--fg-base)]" title={p.name}>
+                              {p.name}
+                            </p>
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-6 py-3 text-sm text-[var(--fg-base)]">{p.price}</td>
-                        <td className="whitespace-nowrap px-6 py-3">{stockBadge(totalStock(p))}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-sm text-[var(--fg-base)]">{p.price}</td>
+                        <td className="whitespace-nowrap py-3 pl-3 pr-6">{stockBadge(totalStock(p))}</td>
                       </tr>
                     );
                   })
