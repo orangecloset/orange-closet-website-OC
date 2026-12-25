@@ -544,7 +544,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-xl bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none sm:max-h-full sm:rounded-xl"
+        className="relative flex max-h-[90dvh] w-full max-w-md md:max-w-xl flex-col overflow-hidden rounded-t-xl bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none sm:max-h-full sm:rounded-xl"
       >
         <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 sm:px-6 flex items-center justify-between">
           <div>
