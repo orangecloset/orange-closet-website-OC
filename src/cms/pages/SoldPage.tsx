@@ -129,6 +129,7 @@ async function buildInquiryTicket(inquiry: Inquiry): Promise<{ lines: TicketLine
 
 function SaleTicket({
   idPrefix,
+  desktop,
   lines,
   inquiry,
   warnings,
@@ -153,6 +154,7 @@ function SaleTicket({
   onSubmit,
 }: {
   idPrefix: string;
+  desktop: boolean;
   lines: TicketLine[];
   inquiry: Inquiry | null;
   warnings: string[];
@@ -203,7 +205,7 @@ function SaleTicket({
               </span>
             </div>
           ) : (
-            <h3 className="text-sm font-medium text-[var(--fg-base)]">Current sale</h3>
+            desktop && <h3 className="text-sm font-medium text-[var(--fg-base)]">Current sale</h3>
           )}
         </div>
         <button
@@ -323,57 +325,94 @@ function SaleTicket({
           </div>
         </div>
 
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={onToggleCustomer}
-            aria-expanded={customerOpen}
-            className="flex w-full items-center justify-between rounded-md py-1 text-left text-sm font-medium text-[var(--fg-base)]"
-          >
-            <span>Customer</span>
-            <ChevronDown
-              className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${customerOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-          {customerOpen && (
-            <div className="mt-2 flex flex-col gap-3">
-              <div>
-                <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
-                <Input
-                  id={`${idPrefix}-customer-name`}
-                  value={customerName}
-                  onChange={(e) => onCustomerNameChange(e.target.value)}
-                  placeholder="Walk-in customer"
-                  className="mt-1.5"
-                />
-              </div>
-              <div>
-                <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
-                <Input
-                  id={`${idPrefix}-customer-phone`}
-                  value={customerPhone}
-                  onChange={(e) => onCustomerPhoneChange(e.target.value)}
-                  placeholder="09XX XXX XXXX"
-                  className="mt-1.5"
-                />
-              </div>
-              <div>
-                <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
-                <Input
-                  id={`${idPrefix}-customer-email`}
-                  type="email"
-                  value={customerEmail}
-                  onChange={(e) => onCustomerEmailChange(e.target.value)}
-                  placeholder="customer@example.com"
-                  className="mt-1.5"
-                />
-              </div>
+        {desktop ? (
+          <div className="mt-3 flex flex-col gap-3">
+            <p className="text-sm font-medium text-[var(--fg-base)]">Customer</p>
+            <div>
+              <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
+              <Input
+                id={`${idPrefix}-customer-name`}
+                value={customerName}
+                onChange={(e) => onCustomerNameChange(e.target.value)}
+                placeholder="Walk-in customer"
+                className="mt-1.5"
+              />
             </div>
-          )}
-        </div>
+            <div>
+              <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
+              <Input
+                id={`${idPrefix}-customer-phone`}
+                value={customerPhone}
+                onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                placeholder="09XX XXX XXXX"
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
+              <Input
+                id={`${idPrefix}-customer-email`}
+                type="email"
+                value={customerEmail}
+                onChange={(e) => onCustomerEmailChange(e.target.value)}
+                placeholder="customer@example.com"
+                className="mt-1.5"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={onToggleCustomer}
+              aria-expanded={customerOpen}
+              className="flex w-full items-center justify-between rounded-md py-1 text-left text-sm font-medium text-[var(--fg-base)]"
+            >
+              <span>Customer</span>
+              <ChevronDown
+                className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${customerOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+            {customerOpen && (
+              <div className="mt-2 flex flex-col gap-3">
+                <div>
+                  <Label htmlFor={`${idPrefix}-customer-name`}>Name</Label>
+                  <Input
+                    id={`${idPrefix}-customer-name`}
+                    value={customerName}
+                    onChange={(e) => onCustomerNameChange(e.target.value)}
+                    placeholder="Walk-in customer"
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor={`${idPrefix}-customer-phone`}>Contact number</Label>
+                  <Input
+                    id={`${idPrefix}-customer-phone`}
+                    value={customerPhone}
+                    onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                    placeholder="09XX XXX XXXX"
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor={`${idPrefix}-customer-email`}>Email</Label>
+                  <Input
+                    id={`${idPrefix}-customer-email`}
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => onCustomerEmailChange(e.target.value)}
+                    placeholder="customer@example.com"
+                    className="mt-1.5"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="border-t border-[var(--border-subtle)] px-4 py-3 lg:sticky lg:bottom-0 lg:z-20 lg:bg-[var(--bg-base)] lg:shadow-[var(--elevation-card-rest)]">
+      <div className="border-t border-[var(--border-subtle)] px-4 py-3">
         <Button type="submit" variant="primary" size="base" className="w-full" disabled={recording}>
           Record Sale
         </Button>
@@ -763,6 +802,7 @@ export default function SoldPage() {
   const renderTicket = (idPrefix: string) => (
     <SaleTicket
       idPrefix={idPrefix}
+      desktop={idPrefix === "desktop-ticket"}
       lines={ticketLines}
       inquiry={activeInquiry}
       warnings={inquiryWarnings}
@@ -1037,7 +1077,7 @@ export default function SoldPage() {
         </Container>
 
         <aside className="hidden lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
-          <div className="rounded-lg bg-[var(--bg-base)] shadow-[var(--elevation-card-rest)]">
+          <div className="rounded-lg border border-[var(--border-base)] bg-[var(--bg-base)] shadow-[var(--elevation-card-rest)]">
             {renderTicket("desktop-ticket")}
           </div>
         </aside>
@@ -1235,8 +1275,10 @@ export default function SoldPage() {
         open={mobileTicketOpen && hasTicket}
         onClose={() => setMobileTicketOpen(false)}
         title="Current sale"
+        bodyClassName="no-scrollbar"
+        size="wide"
       >
-        <div className="-mx-4 -my-4 sm:-mx-6">{renderTicket("mobile-ticket")}</div>
+        {renderTicket("mobile-ticket")}
       </Modal>
 
       <Modal
