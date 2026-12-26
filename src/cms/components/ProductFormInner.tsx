@@ -2,7 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
-import { arrayMove } from "@dnd-kit/sortable";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import { apiErrorMessage } from "../lib/api";
@@ -69,6 +76,90 @@ function duplicateKeys(values: string[]): Set<string> {
     else seen.add(key);
   });
   return duplicates;
+}
+
+function SizeChip({
+  size,
+  duplicate,
+  onRemove,
+}: {
+  size: string;
+  duplicate: boolean;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: size });
+
+  return (
+    <span
+      ref={setNodeRef}
+      style={{
+        transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+        transition,
+      }}
+      className={`inline-flex items-center gap-1 rounded-full border bg-[var(--bg-subtle)] py-1 pl-1 pr-1.5 text-sm font-medium text-[var(--fg-base)] ${
+        duplicate ? "border-[var(--tag-red-text)]" : "border-[var(--border-subtle)]"
+      } ${isDragging ? "relative z-10 shadow-sm" : ""}`}
+    >
+      <span
+        className="cursor-grab touch-none text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder size ${size}`}
+      >
+        <GripVertical className="h-3 w-3" />
+      </span>
+      {size}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove size ${size}`}
+        className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </span>
+  );
+}
+
+function SizeChips({
+  sizes,
+  duplicates,
+  onReorder,
+  onRemove,
+}: {
+  sizes: string[];
+  duplicates: Set<string>;
+  onReorder: (sizes: string[]) => void;
+  onRemove: (size: string) => void;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={({ active, over }) => {
+        if (!over || active.id === over.id) return;
+        onReorder(arrayMove(sizes, sizes.indexOf(String(active.id)), sizes.indexOf(String(over.id))));
+      }}
+    >
+      <SortableContext items={sizes} strategy={rectSortingStrategy}>
+        <div className="flex flex-wrap items-center gap-2">
+          {sizes.map((size) => (
+            <SizeChip
+              key={size}
+              size={size}
+              duplicate={duplicates.has(size.trim().toLowerCase())}
+              onRemove={() => onRemove(size)}
+            />
+          ))}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
 }
 
 function PhotoList({
@@ -826,39 +917,12 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                             </span>
                           </div>
                           {c.sizes.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <SortableList
-                                items={c.sizes}
-                                onReorder={(next) => reorderColorSizes(index, next)}
-                                keyExtractor={(s) => s}
-                                layout="horizontal"
-                                renderItem={(s, _sizeIndex, sizeDragHandleProps) => (
-                                  <span
-                                    className={`inline-flex items-center gap-1 rounded-full border bg-[var(--bg-subtle)] py-1 pl-1 pr-1.5 text-sm font-medium text-[var(--fg-base)] ${
-                                      duplicateColorSizeKeys.has(s.trim().toLowerCase())
-                                        ? "border-[var(--tag-red-text)]"
-                                        : "border-[var(--border-subtle)]"
-                                    }`}
-                                  >
-                                    <span
-                                      className="cursor-grab touch-none text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
-                                      {...sizeDragHandleProps}
-                                    >
-                                      <GripVertical className="h-3 w-3" />
-                                    </span>
-                                    {s}
-                                    <button
-                                      type="button"
-                                      onClick={() => removeSizeFromColor(index, s)}
-                                      aria-label={`Remove size ${s}`}
-                                      className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  </span>
-                                )}
-                              />
-                            </div>
+                            <SizeChips
+                              sizes={c.sizes}
+                              duplicates={duplicateColorSizeKeys}
+                              onReorder={(next) => reorderColorSizes(index, next)}
+                              onRemove={(size) => removeSizeFromColor(index, size)}
+                            />
                           )}
                           <div className="flex flex-wrap items-center gap-2">
                             <Input
@@ -870,7 +934,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                   addSizeToColor(index);
                                 }
                               }}
-                              placeholder="Add a size — e.g. S, M, 38, One Size"
+                              placeholder="Add size"
                               className="min-w-0 flex-1 sm:w-56 sm:flex-none"
                               aria-label={`Add size for ${c.name || `Color ${index + 1}`}`}
                             />
