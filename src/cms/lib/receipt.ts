@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import type { RecentSale } from "../../data/store-types";
-import { isEmptyHtml } from "../../lib/richText";
+import { isEmptyHtml, normalizeRichHtml } from "../../lib/richText";
 
 export type ReceiptProductContent = {
   sections?: { title: string; body: string }[];
@@ -67,10 +67,12 @@ const RECEIPT_RICH_TAGS = [
 const RECEIPT_RICH_ATTR = ["href", "title", "target", "rel", "colspan", "rowspan"];
 
 function renderSectionBody(text: string): string {
-  return DOMPurify.sanitize(text, {
-    ALLOWED_TAGS: RECEIPT_RICH_TAGS,
-    ALLOWED_ATTR: RECEIPT_RICH_ATTR,
-  });
+  return normalizeRichHtml(
+    DOMPurify.sanitize(text, {
+      ALLOWED_TAGS: RECEIPT_RICH_TAGS,
+      ALLOWED_ATTR: RECEIPT_RICH_ATTR,
+    })
+  );
 }
 
 const RECEIPT_STYLES = `
@@ -116,9 +118,7 @@ const RECEIPT_STYLES = `
     vertical-align: top; text-align: left;
   }
   .content-desc td:last-child, .content-desc th:last-child { padding-right: 0; }
-  .content-desc td:first-child, .content-desc th:first-child {
-    font-weight: 600; white-space: nowrap; width: 1%;
-  }
+  .content-desc th { font-weight: 600; }
   .content-desc a { color: #1a1a1a; text-decoration: underline; }
   .signatures { display: flex; gap: 24px; padding: 32px 0 8px; }
   .sig { flex: 1; text-align: center; }
@@ -342,11 +342,43 @@ async function generateReceiptPdfBlob(data: ReceiptData): Promise<Blob> {
     if (totalDrawH <= availH) {
       pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", MARGIN_PT, MARGIN_TOP_BOTTOM_PT, drawW, totalDrawH);
     } else {
-      const OVERLAP_PX = 40 * SCALE;
       const sliceHeightPx = Math.floor((availH / PX_TO_PT) * SCALE);
+      const sourceCtx = canvas.getContext("2d");
+      const pixels = sourceCtx
+        ? sourceCtx.getImageData(0, 0, canvas.width, canvas.height).data
+        : null;
+
+      const rowIsBlank = (y: number): boolean => {
+        if (!pixels) return false;
+        const rowStart = y * canvas.width * 4;
+        for (let x = 0; x < canvas.width; x += 2) {
+          const i = rowStart + x * 4;
+          if (
+            pixels[i + 3] > 0 &&
+            (pixels[i] < 248 || pixels[i + 1] < 248 || pixels[i + 2] < 248)
+          ) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      const findPageBreak = (startY: number, maxEndY: number): number => {
+        const minBreakY = startY + Math.floor(sliceHeightPx * 0.6);
+        for (let y = maxEndY - 1; y >= minBreakY; y -= 1) {
+          if (rowIsBlank(y)) return y;
+        }
+        return maxEndY;
+      };
+
       let yPx = 0;
       while (yPx < canvas.height) {
-        const h = Math.min(sliceHeightPx, canvas.height - yPx);
+        const remaining = canvas.height - yPx;
+        const isLastPage = remaining <= sliceHeightPx;
+        const endY = isLastPage
+          ? canvas.height
+          : findPageBreak(yPx, yPx + sliceHeightPx);
+        const h = Math.max(1, endY - yPx);
         if (yPx > 0) pdf.addPage();
         const slice = document.createElement("canvas");
         slice.width = canvas.width;
@@ -362,7 +394,7 @@ async function generateReceiptPdfBlob(data: ReceiptData): Promise<Blob> {
           drawW,
           Math.min((h / SCALE) * PX_TO_PT, availH)
         );
-        yPx += h - (yPx + h < canvas.height ? OVERLAP_PX : 0);
+        yPx = endY;
       }
     }
     return pdf.output("blob");

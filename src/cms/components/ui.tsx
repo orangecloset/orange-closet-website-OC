@@ -15,23 +15,30 @@ import { createPortal } from "react-dom";
 import { Check, CheckCircle2, EllipsisVertical, Eye, EyeOff, ChevronRight, Loader2, X } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
-import { ToastContext, type ToastType } from "../store/toastContext";
+import { ToastContext, type ToastAction, type ToastType } from "../store/toastContext";
 
-type ToastItem = { id: number; message: string; sticky?: boolean; type?: ToastType };
+type ToastItem = { id: number; message: string; sticky?: boolean; type?: ToastType; action?: ToastAction };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const idRef = useRef(0);
 
-  const showToast = useCallback((message: string, sticky?: boolean, type?: ToastType) => {
-    const id = ++idRef.current;
-    setToasts((prev) => [...prev.filter((t) => !t.sticky), { id, message, sticky, type }]);
-    if (!sticky) {
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3000);
-    }
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const showToast = useCallback(
+    (message: string, sticky?: boolean, type?: ToastType, action?: ToastAction) => {
+      const id = ++idRef.current;
+      setToasts((prev) => [...prev.filter((t) => !t.sticky), { id, message, sticky, type, action }]);
+      if (!sticky) {
+        setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, action ? 6000 : 3000);
+      }
+    },
+    []
+  );
 
   const dismissAll = useCallback(() => {
     setToasts([]);
@@ -48,17 +55,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => {
           const isError = t.type === "error";
           const isWarning = t.type === "warning";
-          return (
-            <div
-              key={t.id}
-              className={`pointer-events-auto flex w-full items-center gap-2.5 rounded-md border px-4 py-2.5 shadow-[var(--elevation-flyout)] sm:w-auto ${
-                isError
-                  ? "border-red-300 bg-red-50"
-                  : isWarning
-                  ? "border-orange-300 bg-orange-50"
-                  : "border-green-300 bg-green-50"
-              }`}
-            >
+          const interactive = Boolean(t.action);
+          const toastClass = `pointer-events-auto flex w-full items-center gap-2.5 rounded-md border px-4 py-2.5 shadow-[var(--elevation-flyout)] sm:w-auto ${
+            isError
+              ? "border-red-300 bg-red-50"
+              : isWarning
+              ? "border-orange-300 bg-orange-50"
+              : "border-green-300 bg-green-50"
+          }${interactive ? " cursor-pointer text-left transition-colors hover:bg-green-100" : ""}`;
+          const body = (
+            <>
               <CheckCircle2
                 className={`h-4 w-4 shrink-0 ${
                   isError
@@ -69,6 +75,39 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 }`}
               />
               <span className="text-sm text-gray-900">{t.message}</span>
+              {t.action && (
+                <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs font-medium text-green-700 underline underline-offset-2">
+                  {t.action.label}
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </>
+          );
+          if (t.action?.to) {
+            return (
+              <Link key={t.id} to={t.action.to} onClick={() => dismissToast(t.id)} className={toastClass}>
+                {body}
+              </Link>
+            );
+          }
+          if (t.action?.onClick) {
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  dismissToast(t.id);
+                  t.action?.onClick?.();
+                }}
+                className={toastClass}
+              >
+                {body}
+              </button>
+            );
+          }
+          return (
+            <div key={t.id} className={toastClass}>
+              {body}
             </div>
           );
         })}

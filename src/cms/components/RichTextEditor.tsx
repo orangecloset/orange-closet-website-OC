@@ -16,6 +16,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { normalizeRichHtml } from "../../lib/richText";
 
 function ToolbarButton({
   label,
@@ -186,7 +187,8 @@ export function RichTextEditor({
         ],
     content: value,
     onUpdate: ({ editor: current }) => {
-      const html = isInline ? toInlineHtml(current.getHTML()) : current.getHTML();
+      const raw = current.getHTML();
+      const html = isInline ? toInlineHtml(raw) : normalizeRichHtml(raw);
       lastHtml.current = html;
       onChangeRef.current(html);
     },

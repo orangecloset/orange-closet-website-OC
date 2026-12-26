@@ -256,10 +256,8 @@ img { -webkit-user-drag: none; user-select: none; }
   text-align: left;
   vertical-align: top;
 }
-.rich-content td:first-child, .rich-content th:first-child {
+.rich-content th {
   font-weight: 600;
-  color: #111827;
-  white-space: nowrap;
 }
 .rich-content td:not(:first-child) { color: #4b5563; }
 
@@ -305,10 +303,6 @@ img { -webkit-user-drag: none; user-select: none; }
   border: 1px dashed var(--border-strong, #d4d4d8);
   padding: 4px 6px;
   vertical-align: top;
-}
-.rte-product .ProseMirror td:first-child,
-.rte-product .ProseMirror th:first-child {
-  font-weight: 600;
 }
 .rte-editor .ProseMirror th {
   font-weight: 600;
