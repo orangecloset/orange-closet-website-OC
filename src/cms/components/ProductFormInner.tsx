@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
+import { GripVertical, Image as ImageIcon, Plus, SwatchBook, X } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
@@ -325,7 +325,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
     if (
       own &&
       color.sizeImages[size]?.length &&
-      !window.confirm(`Remove the separate pictures for size ${size} and use the colour images?`)
+      !window.confirm(`Remove the pictures for size ${size}?`)
     ) {
       return;
     }
@@ -623,9 +623,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                     </Button>
                   </div>
                 </div>
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Select text and use the toolbar to make it bold or italic, add lists, or insert a table.
-                </p>
                 <div className="flex flex-col gap-3">
                   <SortableList
                     items={sections}
@@ -753,89 +750,8 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                               ))}
                             </div>
                           </div>
-                          <p className="text-xs text-[var(--fg-muted)]">
-                            Add up to 3 colours to display as a split swatch (e.g. Yellow/Gold).
-                          </p>
                         </div>
                       </div>
-
-                        <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <Label>Sizes for {c.name.trim() || `Color ${index + 1}`}</Label>
-                            <span className="text-xs text-[var(--fg-muted)]">
-                              {c.sizes.length === 0
-                                ? "No size selector"
-                                : `${c.sizes.length} size${c.sizes.length === 1 ? "" : "s"}`}
-                            </span>
-                          </div>
-                          {c.sizes.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <SortableList
-                                items={c.sizes}
-                                onReorder={(next) => reorderColorSizes(index, next)}
-                                keyExtractor={(s) => s}
-                                layout="horizontal"
-                                renderItem={(s, _sizeIndex, sizeDragHandleProps) => (
-                                  <span
-                                    className={`inline-flex items-center gap-1 rounded-full border bg-[var(--bg-subtle)] py-1 pl-1 pr-1.5 text-sm font-medium text-[var(--fg-base)] ${
-                                      duplicateColorSizeKeys.has(s.trim().toLowerCase())
-                                        ? "border-[var(--tag-red-text)]"
-                                        : "border-[var(--border-subtle)]"
-                                    }`}
-                                  >
-                                    <span
-                                      className="cursor-grab touch-none text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
-                                      {...sizeDragHandleProps}
-                                    >
-                                      <GripVertical className="h-3 w-3" />
-                                    </span>
-                                    {s}
-                                    <button
-                                      type="button"
-                                      onClick={() => removeSizeFromColor(index, s)}
-                                      aria-label={`Remove size ${s}`}
-                                      className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  </span>
-                                )}
-                              />
-                            </div>
-                          )}
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Input
-                              value={sizeDraft}
-                              onChange={(e) => setSizeDraft(c.id, e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  addSizeToColor(index);
-                                }
-                              }}
-                              placeholder="Add a size — e.g. S, M, 38, One Size"
-                              className="min-w-0 flex-1 sm:w-56 sm:flex-none"
-                              aria-label={`Add size for ${c.name || `Color ${index + 1}`}`}
-                            />
-                            <Button
-                              variant="secondary"
-                              size="small"
-                              type="button"
-                              onClick={() => addSizeToColor(index)}
-                              disabled={!trimmedDraft || draftExists}
-                            >
-                              <Plus className="h-4 w-4" /> Add size
-                            </Button>
-                          </div>
-                          {duplicateColorSizeKeys.size > 0 && (
-                            <p className="text-xs text-[var(--tag-red-text)]">
-                              Sizes must be unique within this colour.
-                            </p>
-                          )}
-                          <p className="text-xs text-[var(--fg-muted)]">
-                            Each colour can have its own sizes (e.g. Black S–L, White 38–40, Red One Size). Leave empty to sell this colour without a size selector.
-                          </p>
-                        </div>
 
                         <div className="flex flex-col gap-2">
                           <div className="flex flex-wrap items-center justify-between gap-1">
@@ -856,11 +772,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                               />
                             </div>
                           </div>
-                          {index === 0 && (
-                            <p className="text-xs text-[var(--fg-muted)]">
-                              The first image of the primary color is used as the main image. Drag to reorder.
-                            </p>
-                          )}
                           <div className="flex flex-col gap-2">
                             {c.images.some((img) => img.trim()) ? (
                               <DndContainer
@@ -931,38 +842,98 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                           </div>
                         </div>
 
-                        {c.sizes.length > 0 && (
-                          <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
-                            <div>
-                              <Label>Sizes using these images</Label>
-                              <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                                Ticked sizes use the pictures above. Untick a size to give it a different picture.
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {c.sizes.map((sz) => {
-                                const shared = !hasOwnImages(c, sz);
-                                return (
-                                  <Button
-                                    key={sz}
-                                    variant={shared ? "primary" : "secondary"}
-                                    size="small"
-                                    type="button"
-                                    aria-pressed={shared}
-                                    onClick={() => toggleOwnImages(index, sz)}
+                        <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <Label>Sizes</Label>
+                            <span className="text-xs text-[var(--fg-muted)]">
+                              {c.sizes.length === 0 ? "No size selector" : "Image icon = different picture"}
+                            </span>
+                          </div>
+                          {c.sizes.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <SortableList
+                                items={c.sizes}
+                                onReorder={(next) => reorderColorSizes(index, next)}
+                                keyExtractor={(s) => s}
+                                layout="horizontal"
+                                renderItem={(s, _sizeIndex, sizeDragHandleProps) => (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full border bg-[var(--bg-subtle)] py-1 pl-1 pr-1.5 text-sm font-medium text-[var(--fg-base)] ${
+                                      duplicateColorSizeKeys.has(s.trim().toLowerCase())
+                                        ? "border-[var(--tag-red-text)]"
+                                        : "border-[var(--border-subtle)]"
+                                    }`}
                                   >
-                                    {shared ? `✓ ${sz}` : sz}
-                                  </Button>
-                                );
-                              })}
+                                    <span
+                                      className="cursor-grab touch-none text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
+                                      {...sizeDragHandleProps}
+                                    >
+                                      <GripVertical className="h-3 w-3" />
+                                    </span>
+                                    {s}
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleOwnImages(index, s)}
+                                      aria-pressed={hasOwnImages(c, s)}
+                                      aria-label={`Different picture for size ${s}`}
+                                      title="Different picture"
+                                      className={`flex h-5 w-5 items-center justify-center rounded-full transition-colors ${
+                                        hasOwnImages(c, s)
+                                          ? "bg-[var(--bg-interactive)] text-[var(--fg-on-color)]"
+                                          : "text-[var(--fg-muted)] hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                                      }`}
+                                    >
+                                      <ImageIcon className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeSizeFromColor(index, s)}
+                                      aria-label={`Remove size ${s}`}
+                                      className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </span>
+                                )}
+                              />
                             </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                              value={sizeDraft}
+                              onChange={(e) => setSizeDraft(c.id, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  addSizeToColor(index);
+                                }
+                              }}
+                              placeholder="Add a size — e.g. S, M, 38, One Size"
+                              className="min-w-0 flex-1 sm:w-56 sm:flex-none"
+                              aria-label={`Add size for ${c.name || `Color ${index + 1}`}`}
+                            />
+                            <Button
+                              variant="secondary"
+                              size="small"
+                              type="button"
+                              onClick={() => addSizeToColor(index)}
+                              disabled={!trimmedDraft || draftExists}
+                            >
+                              <Plus className="h-4 w-4" /> Add size
+                            </Button>
+                          </div>
+                          {duplicateColorSizeKeys.size > 0 && (
+                            <p className="text-xs text-[var(--tag-red-text)]">
+                              Sizes must be unique within this colour.
+                            </p>
+                          )}
                             {c.sizes.filter((sz) => hasOwnImages(c, sz)).map((sz) => {
                               const imgs = c.sizeImages[sz] ?? [];
                               return (
                                 <div key={sz} className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-xs font-medium uppercase tracking-wide text-[var(--fg-base)]">
-                                      Different picture for {sz}
+                                      Size {sz}
                                     </span>
                                     <UploadButton
                                       label="Upload"
@@ -996,14 +967,13 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                     </div>
                                   ) : (
                                     <p className="text-xs text-[var(--fg-muted)]">
-                                      No picture yet. It uses the colour images until you upload one.
+                                      Using colour images
                                     </p>
                                   )}
                                 </div>
                               );
                             })}
-                          </div>
-                        )}
+                        </div>
 
                     </div>
                     );
@@ -1021,11 +991,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-[var(--fg-base)]">Inventory</p>
-                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                    {isEditing
-                      ? "Existing stock is read-only. Use Adjust Stock so every change is recorded in Inventory with a reason. New colors and sizes can be given an initial stock here."
-                      : "Enter the initial stock for each color and size. It will be recorded as Initial stock."}
-                  </p>
                 </div>
                 {isEditing && (
                   <Button
@@ -1092,13 +1057,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                   );
                 })
               )}
-
-              {isEditing && (
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Initial stock entered for newly added colors or sizes is saved with the
-                  product and recorded as Initial stock.
-                </p>
-              )}
             </div>
           )}
 
@@ -1115,19 +1073,14 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                   ))}
                 </div>
                 <p className="text-xs text-[var(--fg-muted)]">
-                  {status === "draft" && "Draft products are hidden from the storefront."}
-                  {status === "active" && "Active products are visible on the storefront."}
-                </p>
-                <p className="text-xs text-[var(--fg-muted)]">
-                  A product shows as "Sold Out" automatically when every colour has 0 stock.
+                  {status === "draft" && "Hidden from the storefront."}
+                  {status === "active" && "Visible on the storefront."}
                 </p>
               </div>
               <div className="flex flex-col gap-2">
                 <Label>New Arrival</Label>
                 <p className="text-xs text-[var(--fg-muted)]">
-                  Automatic: products are shown as "New" for{" "}
-                  {settings.newArrivalDays} day{settings.newArrivalDays === 1 ? "" : "s"} after
-                  they are added. Change this in Settings.
+                  "New" for {settings.newArrivalDays} day{settings.newArrivalDays === 1 ? "" : "s"}. Change in Settings.
                 </p>
               </div>
             </div>
