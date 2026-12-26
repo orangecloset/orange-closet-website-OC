@@ -14,6 +14,7 @@ import {
   arrayMove,
   verticalListSortingStrategy,
   horizontalListSortingStrategy,
+  rectSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
@@ -106,11 +107,15 @@ export function SortableItems<T>({
   items: T[];
   renderItem: (item: T, index: number, dragHandleProps: Record<string, unknown>) => React.ReactNode;
   keyExtractor: (item: T, index: number) => string;
-  layout?: "vertical" | "horizontal";
+  layout?: "vertical" | "horizontal" | "grid";
   getItemData?: (item: T, index: number) => Record<string, unknown> | undefined;
 }) {
   const strategy =
-    layout === "horizontal" ? horizontalListSortingStrategy : verticalListSortingStrategy;
+    layout === "horizontal"
+      ? horizontalListSortingStrategy
+      : layout === "grid"
+        ? rectSortingStrategy
+        : verticalListSortingStrategy;
 
   return (
     <SortableContext
@@ -141,7 +146,7 @@ export function SortableList<T>({
   onReorder: (items: T[]) => void;
   renderItem: (item: T, index: number, dragHandleProps: Record<string, unknown>) => React.ReactNode;
   keyExtractor: (item: T, index: number) => string;
-  layout?: "vertical" | "horizontal";
+  layout?: "vertical" | "horizontal" | "grid";
 }) {
   const sensors = useDndSensors();
 
@@ -163,7 +168,13 @@ export function SortableList<T>({
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <SortableContext
         items={items.map((item, i) => keyExtractor(item, i))}
-        strategy={layout === "horizontal" ? horizontalListSortingStrategy : verticalListSortingStrategy}
+        strategy={
+          layout === "horizontal"
+            ? horizontalListSortingStrategy
+            : layout === "grid"
+              ? rectSortingStrategy
+              : verticalListSortingStrategy
+        }
       >
         {items.map((item, index) => (
           <SortableItem key={keyExtractor(item, index)} id={keyExtractor(item, index)}>

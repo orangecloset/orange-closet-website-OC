@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
+import { GripVertical, Package, Plus, SwatchBook, Upload, X } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
@@ -495,7 +495,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
   const tabs = [
     { key: "general", label: "General" },
     { key: "colors", label: "Colors & Variants", count: colors.length },
-    { key: "stock", label: "Stock" },
+    { key: "stock", label: "Stock & Variants", count: colors.reduce((sum, c) => sum + c.sizes.length, 0) || undefined },
     { key: "status", label: "Status" },
   ];
 
@@ -630,6 +630,21 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
 
           {activeTab === "colors" && (
             <div className="flex flex-col gap-3 px-4 py-4 sm:px-6">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-medium text-[var(--fg-base)]">
+                    Colours &amp; Variants
+                  </p>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Add colours, sizes per colour, and upload images. Colours with images
+                    use the first image as the main storefront thumbnail.
+                  </p>
+                </div>
+                <Button variant="secondary" size="small" type="button" onClick={addColor}>
+                  <Plus className="h-4 w-4" /> Add Colour
+                </Button>
+              </div>
+
               <DndContainer
                 onDragEnd={(_activeId, _overId, activeData, overData) => {
                   if (activeData?.kind !== "color" || overData?.kind !== "color") return;
@@ -652,86 +667,114 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                         (s) => s.trim().toLowerCase() === trimmedDraft.toLowerCase()
                       );
                     const duplicateColorSizeKeys = duplicateKeys(c.sizes);
+                    const colorName = c.name.trim() || `Colour ${index + 1}`;
+                    const totalStock = c.sizes.reduce(
+                      (sum, s) => sum + parseStockValue(c.stockBySize[s]),
+                      0
+                    );
                     return (
-                    <div className="flex flex-col gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                    <div key={c.id} className="flex flex-col gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 sm:p-5 shadow-sm">
+                      {/* Header */}
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                        <div className="flex items-center gap-3">
                           <DragHandle handleProps={dragHandleProps} />
-                          <Label>{index === 0 ? "Primary Color" : `Color ${index + 1}`}</Label>
-                          {index === 0 && <span className="h-4 w-4 rounded-full border border-[var(--border-base)]" style={{ background: colorSwatchCss(c.hexes.map(normalizeHex)) }} />}
-                        </div>
-                        {colors.length > 1 && (
-                          <Button variant="ghost" size="small" type="button" onClick={() => removeColor(index)} aria-label="Remove color">
-                            <X className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                        <div className="flex flex-col gap-2">
-                          <Label htmlFor={`color-name-${index}`}>Name</Label>
-                          <Input id={`color-name-${index}`} value={c.name} onChange={(e) => setColor(index, { name: e.target.value })} placeholder="e.g. Black" />
-                          {duplicateColorNames.has(colorNameKeys[index]) && (
-                            <p className="text-xs text-[var(--tag-red-text)]">
-                              Color names must be unique within this product.
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <Label htmlFor={`color-hex-${index}`}>Color(s)</Label>
-                            {c.hexes.length < 3 && (
-                              <Button variant="ghost" size="small" type="button" onClick={() => addColorToVariant(index)} className="h-6">
-                                <Plus className="h-3 w-3" /> Add color
-                              </Button>
-                            )}
-                          </div>
-                          <div className="flex items-start gap-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-[var(--fg-muted)] uppercase tracking-wide">
+                              {index === 0 ? "Primary colour" : `Colour ${index + 1}`}
+                            </span>
                             <span
-                              className="mt-0.5 h-9 w-9 shrink-0 rounded-full border border-[var(--border-base)]"
+                              className="h-9 w-9 shrink-0 rounded-full border border-[var(--border-base)]"
                               style={{ background: colorSwatchCss(c.hexes.map(normalizeHex)) }}
                             />
-                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                              {c.hexes.map((hex, hexIndex) => (
-                                <div key={`${index}-${hexIndex}`} className="flex items-center gap-1.5">
-                                  <input
-                                    type="color"
-                                    value={normalizeHex(hex)}
-                                    onChange={(e) => setVariantColor(index, hexIndex, e.target.value)}
-                                    className="h-7 w-9 shrink-0 cursor-pointer rounded-md border border-[var(--border-base)] bg-transparent p-0.5"
-                                    aria-label={`Colour ${hexIndex + 1}`}
-                                  />
-                                  <Input
-                                    id={hexIndex === 0 ? `color-hex-${index}` : undefined}
-                                    value={hex}
-                                    onChange={(e) => setVariantColor(index, hexIndex, e.target.value)}
-                                    placeholder="#e5e7eb"
-                                    className="w-full min-w-0 sm:w-32"
-                                  />
-                                  {c.hexes.length > 1 && (
-                                    <Button variant="ghost" size="small" type="button" onClick={() => removeColorFromVariant(index, hexIndex)} aria-label={`Remove colour ${hexIndex + 1}`} className="h-7 w-7 p-0">
-                                      <X className="h-3 w-3" />
-                                    </Button>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
                           </div>
-                          <p className="text-xs text-[var(--fg-muted)]">
-                            Add up to 3 colours to display as a split swatch (e.g. Yellow/Gold).
-                          </p>
+                          <div>
+                            <Label htmlFor={`color-name-${index}`}>Name</Label>
+                            <Input
+                              id={`color-name-${index}`}
+                              value={c.name}
+                              onChange={(e) => setColor(index, { name: e.target.value })}
+                              placeholder="e.g. Black"
+                              className="max-w-sm sm:max-w-xs"
+                            />
+                            {duplicateColorNames.has(colorNameKeys[index]) && (
+                              <p className="mt-1 text-xs text-[var(--tag-red-text)]">
+                                Colour names must be unique within this product.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-end gap-2">
+                          <span className="text-xs text-[var(--fg-muted)]">
+                            {totalStock <= 0 ? "Out of stock" : `${totalStock} in stock`}
+                          </span>
+                          {colors.length > 1 && (
+                            <Button
+                              variant="ghost"
+                              size="small"
+                              type="button"
+                              onClick={() => removeColor(index)}
+                              aria-label="Remove colour"
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          )}
                         </div>
                       </div>
 
+                      <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                        {/* Hex / swatches */}
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label htmlFor={`color-hex-${index}`}>Colour swatch(es)</Label>
+                            {c.hexes.length < 3 && (
+                              <Button variant="ghost" size="small" type="button" onClick={() => addColorToVariant(index)} className="h-6">
+                                <Plus className="h-3 w-3" /> Add swatch
+                              </Button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-start gap-1.5">
+                            <span className="mt-1 h-8 w-8 shrink-0 rounded-full border border-[var(--border-base)]" style={{ background: colorSwatchCss(c.hexes.map(normalizeHex)) }} />
+                            {c.hexes.map((hex, hexIndex) => (
+                              <div key={`${index}-${hexIndex}`} className="flex items-center gap-1.5">
+                                <input
+                                  type="color"
+                                  value={normalizeHex(hex)}
+                                  onChange={(e) => setVariantColor(index, hexIndex, e.target.value)}
+                                  className="h-7 w-9 shrink-0 cursor-pointer rounded-md border border-[var(--border-base)] bg-transparent p-0.5"
+                                  aria-label={`Swatch ${hexIndex + 1}`}
+                                />
+                                <Input
+                                  id={hexIndex === 0 ? `color-hex-${index}` : undefined}
+                                  value={hex}
+                                  onChange={(e) => setVariantColor(index, hexIndex, e.target.value)}
+                                  placeholder="#e5e7eb"
+                                  className="w-full min-w-0 sm:w-32"
+                                />
+                                {c.hexes.length > 1 && (
+                                  <Button variant="ghost" size="small" type="button" onClick={() => removeColorFromVariant(index, hexIndex)} aria-label={`Remove swatch ${hexIndex + 1}`} className="h-7 w-7 p-0">
+                                    <X className="h-3 w-3" />
+                                  </Button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                          <p className="text-xs text-[var(--fg-muted)]">
+                            Up to 3 swatches are blended for the storefront colour circle
+                            (e.g. Yellow/Gold).
+                          </p>
+                        </div>
+
+                        {/* Sizes */}
                         <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <Label>Sizes for {c.name.trim() || `Color ${index + 1}`}</Label>
+                          <div className="flex items-center justify-between gap-2">
+                            <Label>Sizes for {colorName}</Label>
                             <span className="text-xs text-[var(--fg-muted)]">
                               {c.sizes.length === 0
                                 ? "No size selector"
                                 : `${c.sizes.length} size${c.sizes.length === 1 ? "" : "s"}`}
                             </span>
                           </div>
-                          {c.sizes.length > 0 && (
+                          {c.sizes.length > 0 ? (
                             <div className="flex flex-wrap items-center gap-2">
                               <SortableList
                                 items={c.sizes}
@@ -765,8 +808,12 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                 )}
                               />
                             </div>
+                          ) : (
+                            <p className="text-xs text-[var(--fg-muted)]">
+                              Leave empty if this colour is sold without choosing a size.
+                            </p>
                           )}
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
                             <Input
                               value={sizeDraft}
                               onChange={(e) => setSizeDraft(c.id, e.target.value)}
@@ -777,8 +824,8 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                 }
                               }}
                               placeholder="Add a size — e.g. S, M, 38, One Size"
-                              className="min-w-0 flex-1 sm:w-56 sm:flex-none"
-                              aria-label={`Add size for ${c.name || `Color ${index + 1}`}`}
+                              className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+                              aria-label={`Add size for ${colorName}`}
                             />
                             <Button
                               variant="secondary"
@@ -791,18 +838,16 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                             </Button>
                           </div>
                           {duplicateColorSizeKeys.size > 0 && (
-                            <p className="text-xs text-[var(--tag-red-text)]">
+                            <p className="mt-1 text-xs text-[var(--tag-red-text)]">
                               Sizes must be unique within this colour.
                             </p>
                           )}
-                          <p className="text-xs text-[var(--fg-muted)]">
-                            Each colour can have its own sizes (e.g. Black S–L, White 38–40, Red One Size). Leave empty to sell this colour without a size selector.
-                          </p>
                         </div>
 
-                        <div className="flex flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <Label>Images</Label>
+                        {/* Colour images */}
+                        <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label>Colour images</Label>
                             <div className="flex items-center gap-1">
                               <UploadButton
                                 label="Upload"
@@ -820,140 +865,122 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                             </div>
                           </div>
                           {index === 0 && (
-                            <p className="text-xs text-[var(--fg-muted)]">
-                              The first image of the primary color is used as the main image. Drag to reorder.
+                            <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                              The first image of the primary colour is the main product image.
+                              Drag to reorder.
                             </p>
                           )}
-                          <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap gap-2">
                             {c.images.some((img) => img.trim()) ? (
-                              <DndContainer
-                                onDragEnd={(_activeId, _overId, activeData, overData) => {
-                                  if (activeData?.kind !== "image" || overData?.kind !== "image") return;
-                                  if (activeData.colorIndex !== overData.colorIndex) return;
-                                  const oldIndex = Number(activeData.imageIndex);
-                                  const newIndex = Number(overData.imageIndex);
-                                  const colorIndex = Number(activeData.colorIndex);
-                                  if (
-                                    Number.isNaN(oldIndex) ||
-                                    Number.isNaN(newIndex) ||
-                                    Number.isNaN(colorIndex)
-                                  ) return;
-                                  setColors((prev) =>
-                                    prev.map((col, ci) =>
-                                      ci === colorIndex
-                                        ? { ...col, images: arrayMove(col.images, oldIndex, newIndex) }
-                                        : col
-                                    )
-                                  );
-                                }}
-                              >
-                                <SortableItems
-                                  items={c.images}
-                                  keyExtractor={(img) => `img-${index}-${img}`}
-                                  getItemData={(_img, imageIndex) => ({
-                                    kind: "image",
-                                    colorIndex: index,
-                                    imageIndex,
-                                  })}
-                                  renderItem={(img, imgIdx, imageDragHandleProps) => (
-                                    <div className="flex items-center gap-2">
-                                      <DragHandle handleProps={imageDragHandleProps} />
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewImage(img)}
-                                        title="Click to preview"
-                                        aria-label={`Preview ${c.name || "color"} image ${imgIdx + 1}`}
-                                        className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
-                                      >
-                                        <img
-                                          src={img}
-                                          alt=""
-                                          className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
-                                        />
-                                      </button>
-                                      <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
-                                        {imgIdx === 0 ? "Main" : `Image ${imgIdx}`}
-                                      </span>
-                                      <div className="flex-1" />
-                                      <Button
-                                        variant="ghost"
-                                        size="small"
-                                        type="button"
-                                        onClick={() => removeImageFromColor(index, imgIdx)}
-                                        aria-label="Remove image"
-                                      >
-                                        <X className="h-3 w-3" />
-                                      </Button>
-                                    </div>
-                                  )}
-                                />
-                              </DndContainer>
+                              <>
+                                {c.images.map((img, imgIdx) => (
+                                  <div key={`${index}-${imgIdx}`} className="relative flex-shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewImage(img)}
+                                      title="Click to preview"
+                                      aria-label={`Preview ${colorName} image ${imgIdx + 1}`}
+                                      className="block cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+                                    >
+                                      <img
+                                        src={img}
+                                        alt=""
+                                        className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
+                                      />
+                                    </button>
+                                    <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 text-[9px] font-medium uppercase tracking-wide text-white">
+                                      {imgIdx === 0 ? "Main" : `Img ${imgIdx + 1}`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeImageFromColor(index, imgIdx)}
+                                      aria-label="Remove image"
+                                      className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-base)] bg-[var(--bg-base)] text-[var(--fg-muted)] shadow-sm transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                ))}
+                                <div className="relative flex-shrink-0">
+                                  <button
+                                    type="button"
+                                    className="h-20 w-20 rounded-md border-2 border-dashed border-[var(--border-base)] bg-[var(--bg-field)] text-[var(--fg-muted)] flex items-center justify-center transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                                    aria-label="Add more colour images"
+                                  >
+                                    <Plus className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              </>
                             ) : (
-                              <p className="text-xs text-[var(--fg-muted)]">No images uploaded yet.</p>
+                              <div className="flex flex-col items-center justify-center gap-2 h-20 rounded-md border-2 border-dashed border-[var(--border-base)] bg-[var(--bg-field)] text-[var(--fg-muted)]">
+                                <Upload className="h-5 w-5" />
+                                <p className="text-xs">No images yet</p>
+                                <p className="text-[10px] text-[var(--fg-disabled)]">Upload to add colour images</p>
+                              </div>
                             )}
                           </div>
                         </div>
 
+                        {/* Size images */}
                         {c.sizes.length > 0 && (
-                          <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
-                            <div>
+                          <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3 lg:col-span-2">
+                            <div className="flex items-center justify-between gap-2">
                               <Label>Size images (optional)</Label>
-                              <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                                Upload images only for sizes that look different. Sizes without their own images use the colour images above.
-                              </p>
+                              <span className="text-xs text-[var(--fg-muted)]">
+                                Override colour images for specific sizes
+                              </span>
                             </div>
-                            <div className="flex flex-col gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               {c.sizes.map((sz) => {
                                 const imgs = c.sizeImages[sz] ?? [];
                                 return (
-                                  <div key={sz} className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div key={sz} className="flex flex-col gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5">
+                                    <div className="flex items-center justify-between gap-1.5">
                                       <span className="text-xs font-medium uppercase tracking-wide text-[var(--fg-base)]">{sz}</span>
-                                      <div className="flex items-center gap-1">
-                                        {imgs.length > 0 && (
-                                          <Button
-                                            variant="ghost"
-                                            size="small"
-                                            type="button"
-                                            onClick={() => clearSizeImages(index, sz)}
-                                          >
-                                            Use colour images
-                                          </Button>
-                                        )}
-                                        <UploadButton
-                                          label={imgs.length > 0 ? "Add image" : "Upload image"}
-                                          multiple
-                                          onUploaded={(url) => addSizeImage(index, sz, url)}
-                                        />
-                                      </div>
+                                      <Button
+                                        variant="ghost"
+                                        size="small"
+                                        type="button"
+                                        disabled={imgs.length === 0}
+                                        onClick={() => clearSizeImages(index, sz)}
+                                      >
+                                        Use colour images
+                                      </Button>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <UploadButton
+                                        label={imgs.length > 0 ? "Add" : "Upload"}
+                                        multiple
+                                        onUploaded={(url) => addSizeImage(index, sz, url)}
+                                      />
                                     </div>
                                     {imgs.length > 0 ? (
-                                      <div className="flex flex-wrap gap-2">
+                                      <div className="mt-1 flex flex-wrap gap-1.5">
                                         {imgs.map((img, imgIdx) => (
-                                          <div key={`${sz}-${img}-${imgIdx}`} className="relative">
+                                          <div key={`${sz}-${imgIdx}`} className="relative flex-shrink-0">
                                             <button
                                               type="button"
                                               onClick={() => setPreviewImage(img)}
                                               title="Click to preview"
-                                              aria-label={`Preview ${c.name || "color"} ${sz} image ${imgIdx + 1}`}
+                                              aria-label={`Preview ${colorName} ${sz} image ${imgIdx + 1}`}
                                               className="block cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
                                             >
                                               <img
                                                 src={img}
                                                 alt=""
-                                                className="h-16 w-16 rounded-md bg-[var(--bg-base)] object-cover"
+                                                className="h-16 w-16 rounded-md object-cover bg-[var(--bg-base)]"
                                               />
                                             </button>
                                             <button
                                               type="button"
                                               onClick={() => removeSizeImage(index, sz, imgIdx)}
                                               aria-label={`Remove ${sz} image ${imgIdx + 1}`}
-                                              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-base)] bg-[var(--bg-base)] text-[var(--fg-muted)] shadow-sm transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                                              className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-base)] bg-[var(--bg-base)] text-[var(--fg-muted)] shadow-sm transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
                                             >
                                               <X className="h-3 w-3" />
                                             </button>
                                             {imgIdx === 0 && (
-                                              <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[9px] font-medium uppercase tracking-wide text-white">
+                                              <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 text-[9px] font-medium uppercase tracking-wide text-white">
                                                 Main
                                               </span>
                                             )}
@@ -961,35 +988,41 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                         ))}
                                       </div>
                                     ) : (
-                                      <p className="text-xs text-[var(--fg-muted)]">Using colour images.</p>
+                                      <p className="mt-1 text-xs text-[var(--fg-muted)]">Using colour images.</p>
                                     )}
                                   </div>
                                 );
                               })}
                             </div>
+                            <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                              Only upload images for sizes that look different. Every other size
+                              inherits the colour images above.
+                            </p>
                           </div>
                         )}
-
+                      </div>
                     </div>
                     );
                   }}
                 />
               </DndContainer>
-              <Button variant="secondary" size="small" type="button" onClick={addColor} className="w-fit">
-                <Plus className="h-4 w-4" /> Add Color
-              </Button>
+              <div className="flex justify-end">
+                <Button variant="secondary" size="small" type="button" onClick={addColor}>
+                  <Plus className="h-4 w-4" /> Add Colour
+                </Button>
+              </div>
             </div>
           )}
 
           {activeTab === "stock" && (
-            <div className="flex flex-col gap-3 px-4 py-4 sm:px-6">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-4 px-4 py-4 sm:px-6">
+              <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-[var(--fg-base)]">Inventory</p>
                   <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
                     {isEditing
-                      ? "Existing stock is read-only. Use Adjust Stock so every change is recorded in Inventory with a reason. New colors and sizes can be given an initial stock here."
-                      : "Enter the initial stock for each color and size. It will be recorded as Initial stock."}
+                      ? "Existing stock is read-only here. Use Adjust Stock so every change is recorded in Inventory with a reason."
+                      : "Enter initial stock for each colour and size. Saved as Initial stock."}
                   </p>
                 </div>
                 {isEditing && (
@@ -1006,61 +1039,87 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
               </div>
 
               {stockGroups.length === 0 ? (
-                <p className="text-sm text-[var(--fg-muted)]">
-                  No variants yet. Add a color in Colors &amp; Variants first.
-                </p>
+                <div className="flex flex-col items-center justify-center py-12 rounded-lg border-2 border-dashed border-[var(--border-base)] bg-[var(--bg-field)]">
+                  <Package className="h-8 w-8 text-[var(--fg-muted)]" />
+                  <p className="mt-2 text-sm text-[var(--fg-muted)]">
+                    No variants yet. Add a colour and size in{" "}
+                    <span className="font-medium text-[var(--fg-base)]">
+                      Colours &amp; Variants
+                    </span>
+                    first.
+                  </p>
+                </div>
               ) : (
-                stockGroups.map((group) => {
-                  const total = group.rows.reduce(
-                    (sum, row) => sum + parseStockValue(row.value),
-                    0
-                  );
-                  return (
-                    <div
-                      key={`${group.name}-${group.colorIndex}`}
-                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3"
-                    >
-                      <div className="mb-2 flex items-center gap-3">
-                        <span
-                          className="h-5 w-5 shrink-0 rounded-full border border-[var(--border-base)]"
-                          style={{ background: colorSwatchCss(group.hexes) }}
-                        />
-                        <p className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--fg-base)]">
-                          {group.name}
-                        </p>
-                        <span className="text-xs text-[var(--fg-muted)]">
-                          {total <= 0 ? "Sold out" : `${total} in stock`}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                        {group.rows.map((row) => (
-                          <div key={`${group.name}-${row.size}`} className="contents">
-                            <p className="truncate text-sm text-[var(--fg-base)]">
-                              {row.size}
-                            </p>
-                            <Input
-                              type="number"
-                              min={0}
-                              max={MAX_STOCK}
-                              aria-label={`${group.name} ${row.size} stock`}
-                              value={row.value}
-                              disabled={!row.editable}
-                              onChange={(e) => {
-                                setStockBySize(group.colorIndex, row.size, e.target.value);
-                              }}
-                              placeholder="0"
+                <div className="flex flex-col gap-3">
+                  {stockGroups.map((group) => {
+                    const total = group.rows.reduce(
+                      (sum, row) => sum + parseStockValue(row.value),
+                      0
+                    );
+                    const hasAnyEditable = group.rows.some((r) => r.editable);
+                    return (
+                      <div
+                        key={`${group.name}-${group.colorIndex}`}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 sm:p-5 shadow-sm"
+                      >
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="h-8 w-8 shrink-0 rounded-full border border-[var(--border-base)]"
+                              style={{ background: colorSwatchCss(group.hexes) }}
                             />
+                            <div>
+                              <p className="text-sm font-medium text-[var(--fg-base)]">
+                                {group.name}
+                              </p>
+                              <p className="text-xs text-[var(--fg-muted)]">
+                                {total <= 0
+                                  ? "Out of stock"
+                                  : `${total} unit${total === 1 ? "" : "s"} in stock`}
+                              </p>
+                            </div>
                           </div>
-                        ))}
+                          {!hasAnyEditable && (
+                            <span className="text-xs text-[var(--tag-red-text)] font-medium">
+                              Read-only
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2.5 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                          {group.rows.map((row) => (
+                            <div key={`${group.name}-${row.size}`} className="contents">
+                              <p className="truncate text-sm text-[var(--fg-base)]">
+                                {row.size}
+                              </p>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={MAX_STOCK}
+                                aria-label={`${group.name} ${row.size} stock`}
+                                value={row.value}
+                                disabled={!row.editable}
+                                onChange={(e) => {
+                                  setStockBySize(group.colorIndex, row.size, e.target.value);
+                                }}
+                                placeholder="0"
+                                className={
+                                  !row.editable
+                                    ? "bg-[var(--bg-disabled)] text-[var(--fg-disabled)]"
+                                    : ""
+                                }
+                              />
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               )}
 
               {isEditing && (
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Initial stock entered for newly added colors or sizes is saved with the
+                <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                  Initial stock entered for newly added colours or sizes is saved with the
                   product and recorded as Initial stock.
                 </p>
               )}
