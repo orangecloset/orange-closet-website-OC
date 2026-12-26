@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { GripVertical, Image as ImageIcon, Plus, SwatchBook, X } from "lucide-react";
+import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
@@ -69,6 +69,69 @@ function duplicateKeys(values: string[]): Set<string> {
     else seen.add(key);
   });
   return duplicates;
+}
+
+function PhotoList({
+  images,
+  name,
+  onReorder,
+  onRemove,
+  onPreview,
+}: {
+  images: string[];
+  name: string;
+  onReorder: (images: string[]) => void;
+  onRemove: (imageIndex: number) => void;
+  onPreview: (url: string) => void;
+}) {
+  return (
+    <DndContainer
+      onDragEnd={(_activeId, _overId, activeData, overData) => {
+        if (activeData?.kind !== "image" || overData?.kind !== "image") return;
+        const oldIndex = Number(activeData.imageIndex);
+        const newIndex = Number(overData.imageIndex);
+        if (Number.isNaN(oldIndex) || Number.isNaN(newIndex)) return;
+        onReorder(arrayMove(images, oldIndex, newIndex));
+      }}
+    >
+      <SortableItems
+        items={images}
+        keyExtractor={(img) => `img-${name}-${img}`}
+        getItemData={(_img, imageIndex) => ({ kind: "image", imageIndex })}
+        renderItem={(img, imgIdx, dragHandleProps) => (
+          <div className="flex items-center gap-2">
+            <DragHandle handleProps={dragHandleProps} />
+            <button
+              type="button"
+              onClick={() => onPreview(img)}
+              title="Click to preview"
+              aria-label={`Preview ${name} image ${imgIdx + 1}`}
+              className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+            >
+              <img
+                src={img}
+                alt=""
+                className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
+              />
+            </button>
+            <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
+              {imgIdx === 0 ? "Main" : `Image ${imgIdx + 1}`}
+            </span>
+            <div className="flex-1" />
+            <Button
+              variant="ghost"
+              size="small"
+              type="button"
+              onClick={() => onRemove(imgIdx)}
+              aria-label={`Remove ${name} image ${imgIdx + 1}`}
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          </div>
+        )}
+      />
+    </DndContainer>
+  );
 }
 
 export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
@@ -686,6 +749,8 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                         (s) => s.trim().toLowerCase() === trimmedDraft.toLowerCase()
                       );
                     const duplicateColorSizeKeys = duplicateKeys(c.sizes);
+                    const ownSizeList = c.sizes.filter((sz) => hasOwnImages(c, sz));
+                    const sharedSizes = c.sizes.filter((sz) => !hasOwnImages(c, sz));
                     return (
                     <div className="flex flex-col gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
                       <div className="flex items-center justify-between">
@@ -755,98 +820,9 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
 
                         <div className="flex flex-col gap-2">
                           <div className="flex flex-wrap items-center justify-between gap-1">
-                            <Label>Images</Label>
-                            <div className="flex items-center gap-1">
-                              <UploadButton
-                                label="Upload"
-                                multiple
-                                onUploaded={(url) => {
-                                  setColors((prev) =>
-                                    prev.map((c, i) =>
-                                      i === index && !c.images.includes(url)
-                                        ? { ...c, images: [...c.images.filter((img) => img.trim()), url] }
-                                        : c
-                                    )
-                                  );
-                                }}
-                              />
-                            </div>
-                          </div>
-                          <div className="flex flex-col gap-2">
-                            {c.images.some((img) => img.trim()) ? (
-                              <DndContainer
-                                onDragEnd={(_activeId, _overId, activeData, overData) => {
-                                  if (activeData?.kind !== "image" || overData?.kind !== "image") return;
-                                  if (activeData.colorIndex !== overData.colorIndex) return;
-                                  const oldIndex = Number(activeData.imageIndex);
-                                  const newIndex = Number(overData.imageIndex);
-                                  const colorIndex = Number(activeData.colorIndex);
-                                  if (
-                                    Number.isNaN(oldIndex) ||
-                                    Number.isNaN(newIndex) ||
-                                    Number.isNaN(colorIndex)
-                                  ) return;
-                                  setColors((prev) =>
-                                    prev.map((col, ci) =>
-                                      ci === colorIndex
-                                        ? { ...col, images: arrayMove(col.images, oldIndex, newIndex) }
-                                        : col
-                                    )
-                                  );
-                                }}
-                              >
-                                <SortableItems
-                                  items={c.images}
-                                  keyExtractor={(img) => `img-${index}-${img}`}
-                                  getItemData={(_img, imageIndex) => ({
-                                    kind: "image",
-                                    colorIndex: index,
-                                    imageIndex,
-                                  })}
-                                  renderItem={(img, imgIdx, imageDragHandleProps) => (
-                                    <div className="flex items-center gap-2">
-                                      <DragHandle handleProps={imageDragHandleProps} />
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewImage(img)}
-                                        title="Click to preview"
-                                        aria-label={`Preview ${c.name || "color"} image ${imgIdx + 1}`}
-                                        className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
-                                      >
-                                        <img
-                                          src={img}
-                                          alt=""
-                                          className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
-                                        />
-                                      </button>
-                                      <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
-                                        {imgIdx === 0 ? "Main" : `Image ${imgIdx + 1}`}
-                                      </span>
-                                      <div className="flex-1" />
-                                      <Button
-                                        variant="ghost"
-                                        size="small"
-                                        type="button"
-                                        onClick={() => removeImageFromColor(index, imgIdx)}
-                                        aria-label="Remove image"
-                                      >
-                                        <X className="h-3 w-3" />
-                                      </Button>
-                                    </div>
-                                  )}
-                                />
-                              </DndContainer>
-                            ) : (
-                              <p className="text-xs text-[var(--fg-muted)]">No images uploaded yet.</p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
                             <Label>Sizes</Label>
                             <span className="text-xs text-[var(--fg-muted)]">
-                              {c.sizes.length === 0 ? "No size selector" : "Image icon = different picture"}
+                              {c.sizes.length === 0 && "No size selector"}
                             </span>
                           </div>
                           {c.sizes.length > 0 && (
@@ -871,20 +847,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                       <GripVertical className="h-3 w-3" />
                                     </span>
                                     {s}
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleOwnImages(index, s)}
-                                      aria-pressed={hasOwnImages(c, s)}
-                                      aria-label={`Different picture for size ${s}`}
-                                      title="Different picture"
-                                      className={`flex h-5 w-5 items-center justify-center rounded-full transition-colors ${
-                                        hasOwnImages(c, s)
-                                          ? "bg-[var(--bg-interactive)] text-[var(--fg-on-color)]"
-                                          : "text-[var(--fg-muted)] hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                                      }`}
-                                    >
-                                      <ImageIcon className="h-3 w-3" />
-                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => removeSizeFromColor(index, s)}
@@ -927,52 +889,97 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                               Sizes must be unique within this colour.
                             </p>
                           )}
-                            {c.sizes.filter((sz) => hasOwnImages(c, sz)).map((sz) => {
-                              const imgs = c.sizeImages[sz] ?? [];
-                              return (
-                                <div key={sz} className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-xs font-medium uppercase tracking-wide text-[var(--fg-base)]">
-                                      Size {sz}
-                                    </span>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          <Label>Photos</Label>
+                          <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <Label>
+                                {c.sizes.length === 0
+                                  ? "Colour photos"
+                                  : sharedSizes.length === c.sizes.length
+                                    ? "All sizes"
+                                    : sharedSizes.length > 0
+                                      ? `Sizes ${sharedSizes.join(", ")}`
+                                      : "Colour photos"}
+                              </Label>
+                              <UploadButton
+                                label="Upload"
+                                multiple
+                                onUploaded={(url) => {
+                                  setColors((prev) =>
+                                    prev.map((c, i) =>
+                                      i === index && !c.images.includes(url)
+                                        ? { ...c, images: [...c.images.filter((img) => img.trim()), url] }
+                                        : c
+                                    )
+                                  );
+                                }}
+                              />
+                            </div>
+                            {c.images.some((img) => img.trim()) ? (
+                              <PhotoList
+                                images={c.images}
+                                name={c.name || "color"}
+                                onReorder={(next) => setColor(index, { images: next })}
+                                onRemove={(imgIdx) => removeImageFromColor(index, imgIdx)}
+                                onPreview={setPreviewImage}
+                              />
+                            ) : (
+                              <p className="text-xs text-[var(--fg-muted)]">No photos yet.</p>
+                            )}
+                          </div>
+                          {ownSizeList.map((sz) => {
+                            const imgs = c.sizeImages[sz] ?? [];
+                            return (
+                              <div key={sz} className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <Label>Size {sz}</Label>
+                                  <div className="flex items-center gap-1">
+                                    <Button variant="ghost" size="small" type="button" onClick={() => toggleOwnImages(index, sz)}>
+                                      Remove
+                                    </Button>
                                     <UploadButton
                                       label="Upload"
                                       multiple
                                       onUploaded={(url) => addSizeImage(index, sz, url)}
                                     />
                                   </div>
-                                  {imgs.length > 0 ? (
-                                    <div className="flex flex-wrap gap-2">
-                                      {imgs.map((img, imgIdx) => (
-                                        <div key={`${sz}-${img}`} className="relative">
-                                          <button
-                                            type="button"
-                                            onClick={() => setPreviewImage(img)}
-                                            title="Click to preview"
-                                            aria-label={`Preview ${c.name || "color"} ${sz} image ${imgIdx + 1}`}
-                                            className="block cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
-                                          >
-                                            <img src={img} alt="" className="h-16 w-16 rounded-md bg-[var(--bg-base)] object-cover" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => removeSizeImage(index, sz, imgIdx)}
-                                            aria-label={`Remove ${sz} image ${imgIdx + 1}`}
-                                            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-base)] bg-[var(--bg-base)] text-[var(--fg-muted)] shadow-sm transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                                          >
-                                            <X className="h-3 w-3" />
-                                          </button>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <p className="text-xs text-[var(--fg-muted)]">
-                                      Using colour images
-                                    </p>
-                                  )}
                                 </div>
-                              );
-                            })}
+                                {imgs.length > 0 ? (
+                                  <PhotoList
+                                    images={imgs}
+                                    name={`${c.name || "color"} ${sz}`}
+                                    onReorder={(next) => setColor(index, { sizeImages: { ...c.sizeImages, [sz]: next } })}
+                                    onRemove={(imgIdx) => {
+                                      setOwnSizes((prev) => new Set(prev).add(`${c.id}:${sz}`));
+                                      removeSizeImage(index, sz, imgIdx);
+                                    }}
+                                    onPreview={setPreviewImage}
+                                  />
+                                ) : (
+                                  <p className="text-xs text-[var(--fg-muted)]">
+                                    Uses the colour photos until you upload.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {sharedSizes.length > 0 && (
+                            <Select
+                              value=""
+                              aria-label={`Add different photos for a size of ${c.name || `Color ${index + 1}`}`}
+                              onChange={(e) => {
+                                if (e.target.value) toggleOwnImages(index, e.target.value);
+                              }}
+                            >
+                              <option value="">+ Different photos for a size</option>
+                              {sharedSizes.map((sz) => (
+                                <option key={sz} value={sz}>Size {sz}</option>
+                              ))}
+                            </Select>
+                          )}
                         </div>
 
                     </div>
