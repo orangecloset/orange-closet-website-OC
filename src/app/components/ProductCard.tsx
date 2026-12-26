@@ -1,6 +1,7 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { displayColor } from "../../data/products";
-import type { Product } from "../../data/products";
+import { displayColor, productColorCss } from "../../data/products";
+import type { Product, ProductColor } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import ProductCardImage from "./ProductCardImage";
 
@@ -12,8 +13,9 @@ type ProductCardProps = {
   preferColor?: string;
 };
 
-function CardMedia({ product, variant, preferColor }: { product: Product; variant: ProductCardVariant; preferColor?: string }) {
-  const color = displayColor(product, preferColor);
+const MAX_CARD_SWATCHES = 4;
+
+function CardMedia({ product, variant, color }: { product: Product; variant: ProductCardVariant; color: ProductColor }) {
   const soldOut = product.inStock === false;
   const hasSecondImage = color.images.length > 1;
   const saleInfo = getSaleInfo(product.price, product.compareAtPrice);
@@ -71,9 +73,17 @@ function CardMedia({ product, variant, preferColor }: { product: Product; varian
   );
 }
 
-function CardBody({ product, variant, preferColor }: { product: Product; variant: ProductCardVariant; preferColor?: string }) {
-  const color = displayColor(product, preferColor);
-
+function CardBody({
+  product,
+  variant,
+  color,
+  onSelectColor,
+}: {
+  product: Product;
+  variant: ProductCardVariant;
+  color: ProductColor;
+  onSelectColor: (colorName: string) => void;
+}) {
   if (variant === "home") {
     return (
       <div className="mt-2 text-center text-xs sm:text-sm leading-snug pl-3 pr-1">
@@ -84,11 +94,58 @@ function CardBody({ product, variant, preferColor }: { product: Product; variant
     );
   }
 
+  const hasMultipleColors = product.colors.length > 1;
+  const visibleColors = product.colors.slice(0, MAX_CARD_SWATCHES);
+  const extraCount = product.colors.length - visibleColors.length;
+
   const cardText = (
     <>
       <p className="text-gray-900 text-[10px] sm:text-xs">{product.brand}</p>
       <p className="text-gray-800 text-xs sm:text-sm line-clamp-2">{product.name}</p>
-      <p className="text-gray-500 text-xs sm:text-sm capitalize">{color.name}</p>
+      {hasMultipleColors ? (
+        <div
+          className="flex items-center justify-center gap-0.5 sm:gap-1 mt-1"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          {visibleColors.map((swatch) => {
+            const isSelected = swatch.name === color.name;
+            return (
+              <button
+                key={swatch.name}
+                type="button"
+                aria-label={`Select colour ${swatch.name}`}
+                aria-pressed={isSelected}
+                title={swatch.name}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSelectColor(swatch.name);
+                }}
+                className="p-2 -my-1.5 -mx-1 sm:p-1.5 sm:-my-1 sm:-mx-0.5 lg:p-0.5 lg:m-0 rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+              >
+                <span
+                  className={`block w-3 h-3 sm:w-3.5 sm:h-3.5 lg:w-4 lg:h-4 rounded-full border transition-all ${
+                    isSelected
+                      ? "border-black ring-1 ring-black ring-offset-1"
+                      : "border-gray-300 hover:border-black"
+                  }`}
+                  style={{ background: productColorCss(swatch) }}
+                />
+              </button>
+            );
+          })}
+          {extraCount > 0 && (
+            <span className="text-[10px] sm:text-xs text-gray-500 leading-none ml-1">
+              +{extraCount}
+            </span>
+          )}
+        </div>
+      ) : (
+        <p className="text-gray-500 text-xs sm:text-sm capitalize">{color.name}</p>
+      )}
     </>
   );
 
@@ -106,10 +163,21 @@ function CardBody({ product, variant, preferColor }: { product: Product; variant
 }
 
 export default function ProductCard({ product, variant = "full", preferColor }: ProductCardProps) {
+  const [selectedColor, setSelectedColor] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedColor(null);
+  }, [preferColor, product.id]);
+
+  const color = displayColor(product, selectedColor ?? preferColor);
+  const productTo = selectedColor
+    ? `/products/${product.id}?color=${encodeURIComponent(selectedColor)}`
+    : `/products/${product.id}`;
+
   return (
-    <Link to={`/products/${product.id}`} className="block group">
-      <CardMedia product={product} variant={variant} preferColor={preferColor} />
-      <CardBody product={product} variant={variant} preferColor={preferColor} />
+    <Link to={productTo} className="block group">
+      <CardMedia product={product} variant={variant} color={color} />
+      <CardBody product={product} variant={variant} color={color} onSelectColor={setSelectedColor} />
     </Link>
   );
 }

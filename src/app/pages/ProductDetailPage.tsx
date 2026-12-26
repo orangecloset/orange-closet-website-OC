@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, Share2, ShoppingBag, X } from "lucide-react";
 import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
@@ -119,10 +119,12 @@ function Accordion({
 
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
+  const [searchParams] = useSearchParams();
   const { getProduct, productsByType, settings, types } = useCatalog();
   const { addItem: addToBag, items: bagItems } = useBag();
   const viewport = useViewport();
   const product = productId ? getProduct(productId) : undefined;
+  const colorParam = searchParams.get("color");
 
   const colorOrder: number[] = (() => {
     if (!product) return [];
@@ -132,10 +134,19 @@ export default function ProductDetailPage() {
     return [...available, ...unavailable];
   })();
 
+  const requestedColorIndex = useMemo(() => {
+    if (!product || !colorParam) return null;
+    const normalized = colorParam.trim().toLowerCase();
+    const idx = product.colors.findIndex(
+      (c) => c.name.trim().toLowerCase() === normalized
+    );
+    return idx >= 0 ? idx : null;
+  }, [product, colorParam]);
+
   const [pickedColor, setPickedColor] = useState<number | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>("");
   const colorIndex = Math.min(
-    pickedColor ?? colorOrder[0] ?? 0,
+    pickedColor ?? requestedColorIndex ?? colorOrder[0] ?? 0,
     Math.max((product?.colors.length ?? 1) - 1, 0)
   );
   const [imageIndex, setImageIndex] = useState(0);
@@ -319,7 +330,7 @@ export default function ProductDetailPage() {
     setQuantity(1);
     setFailedImages([]);
     setSelectedSize("");
-  }, [product?.id]);
+  }, [product?.id, colorParam]);
 
   const handleImageError = (src: string) => {
     setFailedImages((prev) => (prev.includes(src) ? prev : [...prev, src]));

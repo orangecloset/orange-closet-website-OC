@@ -934,7 +934,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                   addSizeToColor(index);
                                 }
                               }}
-                              placeholder="Add size"
+                              placeholder="e.g. S, M, 38"
                               className="min-w-0 flex-1 sm:w-56 sm:flex-none"
                               aria-label={`Add size for ${c.name || `Color ${index + 1}`}`}
                             />
