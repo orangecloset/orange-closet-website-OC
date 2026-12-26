@@ -94,7 +94,7 @@ function CardBody({
     );
   }
 
-  const hasMultipleColors = product.colors.length > 1;
+  const isMultiColor = product.colors.length > 1;
   const visibleColors = product.colors.slice(0, MAX_CARD_SWATCHES);
   const extraCount = product.colors.length - visibleColors.length;
 
@@ -102,49 +102,65 @@ function CardBody({
     <>
       <p className="text-gray-900 text-[10px] sm:text-xs">{product.brand}</p>
       <p className="text-gray-800 text-xs sm:text-sm line-clamp-2">{product.name}</p>
-      {hasMultipleColors ? (
+      {product.colors.length > 0 && (
         <div
-          className="flex items-center justify-center gap-0.5 sm:gap-1 mt-1"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        >
-          {visibleColors.map((swatch) => {
-            const isSelected = swatch.name === color.name;
-            return (
-              <button
-                key={swatch.name}
-                type="button"
-                aria-label={`Select colour ${swatch.name}`}
-                aria-pressed={isSelected}
-                title={swatch.name}
-                onClick={(e) => {
+          className="flex items-center justify-center gap-0 sm:gap-1 lg:gap-1.5 mt-1"
+          onClick={
+            isMultiColor
+              ? (e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onSelectColor(swatch.name);
-                }}
-                className="p-2 -my-1.5 -mx-1 sm:p-1.5 sm:-my-1 sm:-mx-0.5 lg:p-0.5 lg:m-0 rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
-              >
-                <span
-                  className={`block w-3 h-3 sm:w-3.5 sm:h-3.5 lg:w-4 lg:h-4 rounded-full border transition-all ${
-                    isSelected
-                      ? "border-black ring-1 ring-black ring-offset-1"
-                      : "border-gray-300 hover:border-black"
-                  }`}
-                  style={{ background: productColorCss(swatch) }}
-                />
-              </button>
-            );
-          })}
-          {extraCount > 0 && (
-            <span className="text-[10px] sm:text-xs text-gray-500 leading-none ml-1">
-              +{extraCount}
+                }
+              : undefined
+          }
+        >
+          {isMultiColor ? (
+            <>
+              {visibleColors.map((swatch) => {
+                const isSelected = swatch.name === color.name;
+                return (
+                  <button
+                    key={swatch.name}
+                    type="button"
+                    aria-label={`Select colour ${swatch.name}`}
+                    aria-pressed={isSelected}
+                    title={swatch.name}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectColor(swatch.name);
+                    }}
+                    className="p-1.5 lg:p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+                  >
+                    <span
+                      className={`block w-4 h-4 rounded-full border transition-all ${
+                        isSelected
+                          ? "border-black ring-1 ring-black ring-offset-1"
+                          : "border-gray-300 hover:border-black"
+                      }`}
+                      style={{ background: productColorCss(swatch) }}
+                    />
+                  </button>
+                );
+              })}
+              {extraCount > 0 && (
+                <span className="text-[10px] sm:text-xs text-gray-500 leading-none ml-0.5">
+                  +{extraCount}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="p-1.5 lg:p-0.5 inline-flex items-center justify-center">
+              <span
+                role="img"
+                aria-label={color.name}
+                title={color.name}
+                className="block w-4 h-4 rounded-full border border-gray-300"
+                style={{ background: productColorCss(color) }}
+              />
             </span>
           )}
         </div>
-      ) : (
-        <p className="text-gray-500 text-xs sm:text-sm capitalize">{color.name}</p>
       )}
     </>
   );
