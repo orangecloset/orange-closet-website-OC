@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2, ChevronLeft, ChevronRight, Download, Eye, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import type { CmsProduct, RecentSale } from "../../data/store-types";
 import { randomString } from "../lib/utils";
 import { api, apiErrorMessage, type Inquiry, type SaleInput } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
-import { downloadReceiptPdf, openReceiptPdfTab, openReceiptTab, parsePrice, type ReceiptData } from "../lib/receipt";
+import { downloadReceiptPdf, parsePrice, type ReceiptData } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
 import { productColorCss, variantImage } from "../../data/products";
 import { Badge, Button, Container, Header, Input, Label, MobileList, Modal, Select, SlideToConfirm } from "../components/ui";
@@ -471,23 +471,6 @@ export default function SoldPage() {
       sale,
       productContent: sections ? { sections } : undefined,
     };
-  };
-
-  const handleViewCompletedReceipt = (sale: RecentSale) => {
-    const win = openReceiptTab();
-    if (!win) {
-      showToast("Allow pop-ups to view the receipt.", false, "error");
-      return;
-    }
-    setReceiptBusyId(`${sale.id}:view`);
-    buildReceiptData(sale)
-      .then((data) => openReceiptPdfTab(win, data))
-      .catch((err) => {
-        console.error("[cms] failed to open receipt", err);
-        win.close();
-        showToast("Couldn't open the receipt. Please try again.", false, "error");
-      })
-      .finally(() => setReceiptBusyId(null));
   };
 
   const handleDownloadCompletedReceipt = async (sale: RecentSale) => {
@@ -1543,64 +1526,41 @@ export default function SoldPage() {
           </>
         }
       >
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2.5 rounded-md border border-green-200 bg-green-50 px-3 py-2.5">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-green-600" />
-            <p className="text-sm text-gray-900">
-              {completedSales.length === 1
-                ? completedSales[0]?.receiptNo
-                  ? `Receipt ${completedSales[0].receiptNo} is ready to view or download.`
-                  : "The receipt is ready to view or download."
-                : "Each item below has its own receipt. View or download them before closing."}
-            </p>
-          </div>
-          <div className="flex flex-col divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-            {completedSales.map((sale) => {
-              const viewing = receiptBusyId === `${sale.id}:view`;
-              const downloading = receiptBusyId === `${sale.id}:download`;
-              const busy = viewing || downloading;
-              return (
-                <div key={sale.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium text-[var(--fg-base)]">
-                        {sale.productName}
-                      </p>
-                      {sale.receiptNo && (
-                        <Badge color="green" size="xsmall">
-                          {sale.receiptNo}
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                      {sale.colorName} · {sale.size} · ×{sale.quantity} ·{" "}
-                      {formatPeso(parsePrice(sale.price) * sale.quantity)}
+        <div className="flex flex-col divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+          {completedSales.map((sale) => {
+            const downloading = receiptBusyId === `${sale.id}:download`;
+            return (
+              <div key={sale.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate text-sm font-medium text-[var(--fg-base)]">
+                      {sale.productName}
                     </p>
+                    {sale.receiptNo && (
+                      <Badge color="green" size="xsmall">
+                        {sale.receiptNo}
+                      </Badge>
+                    )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      disabled={busy}
-                      onClick={() => handleViewCompletedReceipt(sale)}
-                    >
-                      {viewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
-                      View receipt
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="small"
-                      disabled={busy}
-                      onClick={() => void handleDownloadCompletedReceipt(sale)}
-                    >
-                      {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                      PDF
-                    </Button>
-                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
+                    {sale.colorName} · {sale.size} · ×{sale.quantity} ·{" "}
+                    {formatPeso(parsePrice(sale.price) * sale.quantity)}
+                  </p>
                 </div>
-              );
-            })}
-          </div>
+                <div className="flex shrink-0 items-center">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    disabled={downloading}
+                    onClick={() => void handleDownloadCompletedReceipt(sale)}
+                  >
+                    {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                    PDF
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Modal>
     </div>

@@ -169,7 +169,7 @@ const ROUTE_DIRTY_KEY_MAP: Record<string, string> = {
 
 function UnsavedChangesNotice() {
   const { configDirty } = useCms();
-  const { showToast, dismissAll, dismissWarnings } = useToast();
+  const { showToast, dismissWarnings } = useToast();
   const location = useLocation();
   const prevDirtyRef = useRef<Set<string>>(new Set());
   const prevPathRef = useRef(location.pathname);
@@ -181,7 +181,7 @@ function UnsavedChangesNotice() {
     const activeKey = ROUTE_DIRTY_KEY_MAP[location.pathname];
 
     if (pathChanged) {
-      dismissAll();
+      dismissWarnings();
       if (activeKey && configDirty.includes(activeKey)) {
         requestAnimationFrame(() => showToast("Unsaved changes. Click Save to apply them.", true, "warning"));
       }
@@ -195,7 +195,7 @@ function UnsavedChangesNotice() {
     }
 
     prevDirtyRef.current = new Set(configDirty);
-  }, [configDirty, location.pathname, showToast, dismissAll, dismissWarnings]);
+  }, [configDirty, location.pathname, showToast, dismissWarnings]);
 
   return null;
 }
