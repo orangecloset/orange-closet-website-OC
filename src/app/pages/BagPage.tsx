@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Minus, Plus, ShoppingBag, X } from "lucide-react";
-import { colorStock } from "../../data/products";
+import { colorStock, hasSizeSelector, variantImage } from "../../data/products";
 import { parsePriceValue } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
@@ -41,7 +41,7 @@ export default function BagPage() {
   const resolved = bag.items.map((item) => {
     const product = getProduct(item.productId);
     const color = product?.colors.find((c) => c.name === item.colorName);
-    const needsSize = (product?.sizes.length ?? 0) > 0;
+    const needsSize = hasSizeSelector(color);
     const stock =
       product && color
         ? needsSize
@@ -173,7 +173,7 @@ export default function BagPage() {
         <div className="flex-1 min-w-0 border-t border-gray-200">
           {resolved.map(({ item, product, color, stock, quantity, available, subtotal }) => {
             const key = `${item.productId}:${item.colorName}:${item.size}`;
-            const image = color?.images[0];
+            const image = variantImage(color, item.size);
             const imageNode = image ? (
               <ImageWithFallback
                 src={image}

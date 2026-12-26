@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { ProductColor } from "../../data/products";
+import type { ProductColor, ProductColorSize } from "../../data/products";
 import { randomString } from "../lib/utils";
 import { api, type SaleInput, type StockAdjustmentInput } from "../lib/api";
 import { invalidateInventory, invalidateProducts } from "../lib/queries";
@@ -25,6 +25,7 @@ import {
 import { LINK_KEY, createCatalogLinkValue, loadLinks } from "./links";
 import type {
   AboutPageConfig,
+  CmsColorInput,
   CmsProduct,
   CmsProductInput,
   CatalogLink,
@@ -35,6 +36,109 @@ import type {
   SettingsConfig,
 } from "../../data/store-types";
 import { CmsContext } from "./cmsContext";
+
+function cleanImages(images: unknown): string[] {
+  return Array.isArray(images)
+    ? images
+        .filter((img): img is string => typeof img === "string")
+        .map((img) => img.trim())
+        .filter(Boolean)
+    : [];
+}
+
+function cleanSizeList(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const out: string[] = [];
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (
+      trimmed &&
+      !out.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())
+    ) {
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function addUniqueSize(target: string[], size: string) {
+  if (!target.some((existing) => existing.toLowerCase() === size.toLowerCase())) {
+    target.push(size);
+  }
+}
+
+function buildVariantSizes(
+  c: CmsColorInput,
+  sizeList: string[],
+  stocks: Record<string, number>
+): ProductColorSize[] {
+  const sizeImages = c.imagesBySize ?? {};
+  const sizes = cleanSizeList(sizeList);
+  if (sizes.length > 0) {
+    return sizes.map((s) => {
+      const images = cleanImages(sizeImages[s]);
+      return {
+        size: s,
+        stock: Math.max(0, Math.floor(stocks[s] ?? 0)),
+        ...(images.length > 0 ? { images } : {}),
+      };
+    });
+  }
+  const images = cleanImages(sizeImages["One Size"]);
+  return [
+    {
+      size: "One Size",
+      stock: Math.max(0, Math.floor(stocks["One Size"] ?? 0)),
+      ...(images.length > 0 ? { images } : {}),
+    },
+  ];
+}
+
+function preserveVariantSizes(
+  c: CmsColorInput,
+  sizeList: string[],
+  existingSizes: ProductColorSize[] | undefined
+): ProductColorSize[] {
+  const sizes = cleanSizeList(sizeList);
+  const previous = new Map((existingSizes ?? []).map((vs) => [vs.size, vs]));
+  const sizeImages = c.imagesBySize;
+  if (sizes.length > 0) {
+    return sizes.map((s) => {
+      const prev = previous.get(s);
+      const images =
+        sizeImages && s in sizeImages
+          ? cleanImages(sizeImages[s])
+          : cleanImages(prev?.images);
+      return {
+        size: s,
+        stock: Math.max(0, Math.floor(prev?.stock ?? 0)),
+        ...(images.length > 0 ? { images } : {}),
+      };
+    });
+  }
+  const prev = previous.get("One Size");
+  const images =
+    sizeImages && "One Size" in sizeImages
+      ? cleanImages(sizeImages["One Size"])
+      : cleanImages(prev?.images);
+  return [
+    {
+      size: "One Size",
+      stock: Math.max(0, Math.floor(prev?.stock ?? 0)),
+      ...(images.length > 0 ? { images } : {}),
+    },
+  ];
+}
+
+function colorBase(c: CmsColorInput) {
+  return {
+    name: c.name,
+    hex: c.hex,
+    ...(c.hexes?.length ? { hexes: c.hexes.slice(0, 3) } : {}),
+    images: c.images,
+  };
+}
 
 export function CmsProvider({ children }: { children: ReactNode }) {
   const [links, setLinks] = useState<CatalogLink[]>(() => loadLinks());
@@ -188,20 +292,21 @@ export function CmsProvider({ children }: { children: ReactNode }) {
               images: [],
             },
           ];
-    const sizeList = input.sizes ?? [];
-    const hasSizes = sizeList.length > 0;
-    const colors: ProductColor[] = colorInputs.map((c) => {
+    const fallbackSizes = cleanSizeList(input.sizes ?? []);
+    const colorSizeLists = colorInputs.map((c) =>
+      c.sizes !== undefined ? cleanSizeList(c.sizes) : fallbackSizes
+    );
+    const colors: ProductColor[] = colorInputs.map((c, index) => {
       const stocks = c.stockBySize ?? {};
       return {
-        name: c.name,
-        hex: c.hex,
-        ...(c.hexes?.length ? { hexes: c.hexes.slice(0, 3) } : {}),
-        images: c.images,
-        sizes: hasSizes
-          ? sizeList.map((s) => ({ size: s, stock: Math.max(0, Math.floor(stocks[s] ?? 0)) }))
-          : [{ size: "One Size", stock: Math.max(0, Math.floor(stocks["One Size"] ?? 0)) }],
+        ...colorBase(c),
+        sizes: buildVariantSizes(c, colorSizeLists[index], stocks),
       };
     });
+    const productSizes: string[] = [];
+    colorSizeLists.forEach((list) =>
+      list.forEach((size) => addUniqueSize(productSizes, size))
+    );
     const totalStock = colors.reduce(
       (sum, c) => sum + c.sizes.reduce((s, vs) => s + vs.stock, 0),
       0
@@ -218,7 +323,7 @@ export function CmsProvider({ children }: { children: ReactNode }) {
       price: input.price,
       compareAtPrice: input.compareAtPrice ?? undefined,
       colors,
-      sizes: hasSizes ? sizeList : [],
+      sizes: productSizes,
       sections: input.sections ?? [],
       sectionsOpen: input.sectionsOpen ?? false,
       status,
@@ -253,58 +358,74 @@ export function CmsProvider({ children }: { children: ReactNode }) {
       if (input.compareAtPrice !== undefined) patch.compareAtPrice = input.compareAtPrice ?? null;
       if (input.sections !== undefined) patch.sections = input.sections;
       if (input.sectionsOpen !== undefined) patch.sectionsOpen = input.sectionsOpen;
-      const sizeList = input.sizes ?? current.sizes;
+      const sizeList = cleanSizeList(input.sizes ?? current.sizes);
       const hasSizes = sizeList.length > 0;
       if (input.sizes !== undefined) patch.sizes = sizeList;
       if (input.colors !== undefined) {
-        patch.colors = input.colors.map((c) => {
+        const derivedSizes: string[] = [];
+        const nextColors: ProductColor[] = input.colors.map((c) => {
           const existing = current.colors.find((pc) => pc.name === c.name);
           const stocks = c.stockBySize;
           if (stocks) {
+            const targetSizes =
+              c.sizes !== undefined ? cleanSizeList(c.sizes) : sizeList;
+            targetSizes.forEach((size) => addUniqueSize(derivedSizes, size));
             return {
-              name: c.name,
-              hex: c.hex,
-              ...(c.hexes?.length ? { hexes: c.hexes.slice(0, 3) } : {}),
-              images: c.images,
-              sizes: hasSizes
-                ? sizeList.map((s) => ({
-                    size: s,
-                    stock: Math.max(0, Math.floor(stocks[s] ?? 0)),
-                  }))
-                : [
-                    {
-                      size: "One Size",
-                      stock: Math.max(0, Math.floor(stocks["One Size"] ?? 0)),
-                    },
-                  ],
+              ...colorBase(c),
+              sizes: buildVariantSizes(c, targetSizes, stocks),
             };
           }
+          if (c.sizes !== undefined) {
+            const targetSizes = cleanSizeList(c.sizes);
+            targetSizes.forEach((size) => addUniqueSize(derivedSizes, size));
+            return {
+              ...colorBase(c),
+              sizes: preserveVariantSizes(c, targetSizes, existing?.sizes),
+            };
+          }
+          if (existing) {
+            const existingSizes = existing.sizes ?? [];
+            const implicitOneSize =
+              existingSizes.length === 1 && existingSizes[0].size === "One Size";
+            if (!implicitOneSize) {
+              existingSizes.forEach((vs) => addUniqueSize(derivedSizes, vs.size));
+            }
+            return {
+              ...colorBase(c),
+              sizes: existingSizes,
+            };
+          }
+          sizeList.forEach((size) => addUniqueSize(derivedSizes, size));
           return {
-            name: c.name,
-            hex: c.hex,
-            ...(c.hexes?.length ? { hexes: c.hexes.slice(0, 3) } : {}),
-            images: c.images,
-            sizes:
-              existing?.sizes ??
-              (hasSizes
-                ? sizeList.map((s) => ({ size: s, stock: 0 }))
-                : [{ size: "One Size", stock: 0 }]),
+            ...colorBase(c),
+            sizes: buildVariantSizes(c, sizeList, {}),
           };
-        }) as ProductColor[];
+        });
+        patch.colors = nextColors;
+        if (input.sizes === undefined) patch.sizes = derivedSizes;
       } else if (input.sizes !== undefined) {
         patch.colors = current.colors.map((c) => {
-          const stocks = new Map((c.sizes ?? []).map((vs) => [vs.size, vs.stock]));
+          const existingSizes = new Map((c.sizes ?? []).map((vs) => [vs.size, vs]));
           if (hasSizes) {
             return {
               ...c,
-              sizes: sizeList.map((s) => ({
-                size: s,
-                stock: Math.max(0, Math.floor(stocks.get(s) ?? 0)),
-              })),
+              sizes: sizeList.map((s) => {
+                const prev = existingSizes.get(s);
+                const images = cleanImages(prev?.images);
+                return {
+                  size: s,
+                  stock: Math.max(0, Math.floor(prev?.stock ?? 0)),
+                  ...(images.length > 0 ? { images } : {}),
+                };
+              }),
             };
           }
           const total = (c.sizes ?? []).reduce((sum, vs) => sum + vs.stock, 0);
-          return { ...c, sizes: [{ size: "One Size", stock: total }] };
+          const images = cleanImages(existingSizes.get("One Size")?.images);
+          return {
+            ...c,
+            sizes: [{ size: "One Size", stock: total, ...(images.length > 0 ? { images } : {}) }],
+          };
         });
       }
       if (input.status !== undefined) patch.status = input.status;

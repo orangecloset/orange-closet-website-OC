@@ -61,7 +61,11 @@ export type CmsColorInput = {
   hex: string;
   hexes?: string[];
   images: string[];
+  /** Optional per-color size labels; when omitted, the product-level sizes are used. */
+  sizes?: string[];
   stockBySize?: Record<string, number>;
+  /** Optional per-size image overrides, keyed by size label. */
+  imagesBySize?: Record<string, string[]>;
 };
 
 export type CmsProductInput = {

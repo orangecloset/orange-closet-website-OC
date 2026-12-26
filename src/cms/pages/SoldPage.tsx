@@ -9,7 +9,7 @@ import { api, apiErrorMessage, type Inquiry, type SaleInput } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
 import { downloadReceiptPdf, openReceiptPdfTab, openReceiptTab, parsePrice, type ReceiptData } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
-import { productColorCss } from "../../data/products";
+import { productColorCss, variantImage } from "../../data/products";
 import { Badge, Button, Container, Header, Input, Label, MobileList, Modal, Select, SlideToConfirm } from "../components/ui";
 
 const PAGE_SIZE = 30;
@@ -227,12 +227,13 @@ function SaleTicket({
             const stock = variant?.stock ?? 0;
             const qty = lineQuantity(line);
             const over = qty > stock;
+            const lineImage = variantImage(color, variant?.size ?? line.size);
             return (
               <div key={line.key} className="px-4 py-3 sm:px-6 lg:px-4">
                 <div className="flex items-start gap-3">
-                  {color?.images[0] ? (
+                  {lineImage ? (
                     <img
-                      src={color.images[0]}
+                      src={lineImage}
                       alt=""
                       className="h-10 w-10 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
                     />
@@ -750,7 +751,7 @@ export default function SoldPage() {
           id: `rs-${randomString(8)}`,
           productId: line.product.id,
           productName: line.product.name,
-          productImage: color?.images[0] || undefined,
+          productImage: variantImage(color, variant?.size ?? line.size) || undefined,
           colorName: color?.name ?? "",
           size: variant?.size ?? line.size,
           quantity: lineQuantity(line),
@@ -1115,9 +1116,9 @@ export default function SoldPage() {
         {addProduct && (
           <form id="add-item-form" onSubmit={handleAddSubmit} className="flex flex-col gap-4">
             <div className="flex items-center gap-3">
-              {addColor?.images[0] ? (
+              {variantImage(addColor, addSize) ? (
                 <img
-                  src={addColor.images[0]}
+                  src={variantImage(addColor, addSize)}
                   alt=""
                   className="h-14 w-14 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
                 />
@@ -1442,11 +1443,12 @@ export default function SoldPage() {
             const { color, variant } = lineVariant(line);
             const qty = lineQuantity(line);
             const total = parsePrice(line.product.price) * qty;
+            const lineImage = variantImage(color, variant?.size ?? line.size);
             return (
               <div key={line.key} className="flex items-center gap-3 py-2.5">
-                {color?.images[0] ? (
+                {lineImage ? (
                   <img
-                    src={color.images[0]}
+                    src={lineImage}
                     alt=""
                     className="h-12 w-12 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
                   />

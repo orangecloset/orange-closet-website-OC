@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, Share2, ShoppingBag, X } from "lucide-react";
-import { TYPE_LABELS, colorStock, productColorCss } from "../../data/products";
+import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
@@ -133,6 +133,7 @@ export default function ProductDetailPage() {
   })();
 
   const [pickedColor, setPickedColor] = useState<number | null>(null);
+  const [selectedSize, setSelectedSize] = useState<string>("");
   const colorIndex = Math.min(
     pickedColor ?? colorOrder[0] ?? 0,
     Math.max((product?.colors.length ?? 1) - 1, 0)
@@ -151,6 +152,12 @@ export default function ProductDetailPage() {
   const lightboxPanRef = useRef<{ x: number; y: number } | null>(null);
   const lightboxDraggedRef = useRef(false);
   const [failedImages, setFailedImages] = useState<string[]>([]);
+
+  const activeColorObj = product?.colors[colorIndex];
+  const activeColor = activeColorObj;
+  const activeImages = variantImages(activeColorObj, selectedSize).filter(
+    (src) => !failedImages.includes(src)
+  );
 
   const galleryRef = useRef<HTMLDivElement>(null);
   const imageCountRef = useRef(0);
@@ -318,21 +325,15 @@ export default function ProductDetailPage() {
     setFailedImages((prev) => (prev.includes(src) ? prev : [...prev, src]));
   };
 
-  const validImageCount = product?.colors[colorIndex]?.images.filter(
-    (src) => !failedImages.includes(src)
-  ).length;
   useEffect(() => {
-    if (validImageCount !== undefined && imageIndex >= validImageCount) {
-      setImageIndex(Math.max(validImageCount - 1, 0));
+    if (imageIndex >= activeImages.length) {
+      setImageIndex(Math.max(activeImages.length - 1, 0));
     }
-  }, [failedImages, validImageCount, imageIndex]);
-
-  const activeImageCount =
-    product?.colors[colorIndex]?.images.filter((src) => !failedImages.includes(src)).length ?? 0;
+  }, [activeImages.length, imageIndex]);
 
   useEffect(() => {
-    imageCountRef.current = activeImageCount;
-  }, [activeImageCount]);
+    imageCountRef.current = activeImages.length;
+  }, [activeImages.length]);
 
   useEffect(() => {
     const activeThumb = thumbRefs.current[imageIndex];
@@ -343,7 +344,7 @@ export default function ProductDetailPage() {
     });
   }, [imageIndex]);
 
-  const needsSize = (product?.sizes.length ?? 0) > 0;
+  const needsSize = hasSizeSelector(activeColorObj);
   const cmsTypeInfo = product ? types.find((t) => t.slug === product.type) : undefined;
   const typeLabel = product
     ? (cmsTypeInfo?.label ?? TYPE_LABELS[product.type] ?? product.type)
@@ -351,8 +352,6 @@ export default function ProductDetailPage() {
   const typeRoute = product
     ? (cmsTypeInfo?.route || `/${product.type}`)
     : "/";
-  const activeColorObj = product?.colors[colorIndex];
-  const [selectedSize, setSelectedSize] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const [addedCount, setAddedCount] = useState(1);
@@ -456,6 +455,7 @@ export default function ProductDetailPage() {
 
   const handleSelectSize = (size: string) => {
     setSelectedSize(size);
+    setImageIndex(0);
     setQuantity(1);
     clearAddedTimer();
     addedRemainingRef.current = 0;
@@ -542,9 +542,6 @@ export default function ProductDetailPage() {
       ? `${product.name}${product.colors[colorIndex] ? ` - ${product.colors[colorIndex].name}` : ""}`
       : "Product Not Found"
   );
-
-  const activeColor = product?.colors[colorIndex];
-  const activeImages = (activeColor?.images ?? []).filter((src) => !failedImages.includes(src));
 
   const updateThumbScrollState = useCallback(() => {
     const el = thumbScrollRef.current;

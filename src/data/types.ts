@@ -3,6 +3,8 @@ export type ProductType = "bags" | "watches" | "jeweleries" | "shoes";
 export type ProductColorSize = {
   size: string;
   stock: number;
+  /** Optional per-size image override; when empty or missing, the color's images are used. */
+  images?: string[];
 };
 
 export type ProductColor = {
