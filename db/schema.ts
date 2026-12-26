@@ -60,6 +60,11 @@ export const sales = pgTable(
     customerPhone: text("customer_phone"),
     customerEmail: text("customer_email"),
     itemCode: text("item_code"),
+    status: text("status").notNull().default("completed"),
+    returnedAt: timestamp("returned_at", { withTimezone: true }),
+    returnReason: text("return_reason"),
+    returnedBy: text("returned_by"),
+    restocked: boolean("restocked").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

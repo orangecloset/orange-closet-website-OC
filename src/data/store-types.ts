@@ -48,6 +48,11 @@ export type RecentSale = {
   customerPhone?: string | null;
   customerEmail?: string | null;
   itemCode?: string | null;
+  status?: "completed" | "returned" | "voided";
+  returnedAt?: string | null;
+  returnReason?: string | null;
+  returnedBy?: string | null;
+  restocked?: boolean;
   createdAt: string;
 };
 

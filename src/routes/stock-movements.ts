@@ -50,7 +50,7 @@ app.get("/", async (c) => {
       ilike(schema.stockMovements.productName, `%${search.replace(/[%_]/g, "\\$&")}%`)
     );
   }
-  if (kind === "sale" || kind === "edit" || kind === "create") {
+  if (kind === "sale" || kind === "edit" || kind === "create" || kind === "return") {
     conditions.push(eq(schema.stockMovements.kind, kind));
   }
   if (fromDate) {

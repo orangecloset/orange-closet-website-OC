@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "./db.js";
 import type { Env } from "../env.js";
 
-export type StockKind = "sale" | "edit" | "create";
+export type StockKind = "sale" | "edit" | "create" | "return";
 
 export type StockChange = {
   colorName: string;

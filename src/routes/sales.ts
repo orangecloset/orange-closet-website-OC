@@ -3,7 +3,13 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
-import { flattenStock, insertMovements, resolveChangedBy } from "../lib/stock-movements.js";
+import {
+  applyStockChanges,
+  flattenStock,
+  insertMovements,
+  resolveChangedBy,
+  toMovementValues,
+} from "../lib/stock-movements.js";
 import type { MovementInput } from "../lib/stock-movements.js";
 import type { Env } from "../env.js";
 
@@ -28,6 +34,11 @@ function toApiSale(r: SaleRow) {
     customerPhone: r.customerPhone,
     customerEmail: r.customerEmail,
     itemCode: r.itemCode,
+    status: (r.status ?? "completed") as "completed" | "returned" | "voided",
+    returnedAt: r.returnedAt ? r.returnedAt.toISOString() : null,
+    returnReason: r.returnReason,
+    returnedBy: r.returnedBy,
+    restocked: r.restocked ?? false,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -158,7 +169,10 @@ app.get("/stats", async (c) => {
     })
     .from(schema.sales)
     .where(
-      sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${from} and coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) < ${to}`
+      and(
+        sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${from} and coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) < ${to}`,
+        sql`${schema.sales.status} = 'completed'`
+      )
     );
 
   const buckets = new Map<string, { date: string; revenue: number; units: number; count: number }>();
@@ -567,6 +581,124 @@ app.post("/bulk", async (c) => {
   }
 
   return c.json({ data: createdRows.map(toApiSale), count: createdRows.length }, 201);
+});
+
+app.post("/:id/return", async (c) => {
+  const id = c.req.param("id");
+  if (!id) return c.json({ error: "Missing sale id" }, 400);
+
+  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req
+    .json<{ reason?: unknown; restock?: unknown }>()
+    .catch(() => null);
+  const restock = body?.restock !== false;
+  const reason = optionalText(body?.reason, 300);
+
+  const db = getDb(c.env);
+  const [sale] = await db
+    .select()
+    .from(schema.sales)
+    .where(eq(schema.sales.id, id))
+    .limit(1);
+  if (!sale) return c.json({ error: "Sale not found" }, 404);
+  if ((sale.status ?? "completed") !== "completed") {
+    return c.json({ error: "This sale has already been returned or voided." }, 400);
+  }
+
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  const changedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
+  const now = new Date();
+  const status = restock ? "returned" : "voided";
+
+  let updatedProduct:
+    | { id: string; colors: unknown; prevStock: number; newStock: number; productName: string }
+    | null = null;
+
+  if (restock) {
+    if (!sale.productId) {
+      return c.json({ error: "Product not found; record this as a void instead." }, 400);
+    }
+    const [product] = await db
+      .select({
+        id: schema.products.id,
+        name: schema.products.name,
+        colors: schema.products.colors,
+      })
+      .from(schema.products)
+      .where(eq(schema.products.id, sale.productId))
+      .limit(1);
+    if (!product) {
+      return c.json({ error: "Product not found; record this as a void instead." }, 400);
+    }
+    const before = flattenStock(product.colors);
+    const key = `${sale.colorName}::${sale.size}`;
+    if (!before.has(key)) {
+      return c.json(
+        { error: "This product variant no longer exists; record this as a void instead." },
+        400
+      );
+    }
+    const prevStock = before.get(key) ?? 0;
+    const newStock = prevStock + sale.quantity;
+    const colors = applyStockChanges(product.colors, [
+      { colorName: sale.colorName, size: sale.size, newStock },
+    ]);
+    updatedProduct = {
+      id: product.id,
+      colors,
+      prevStock,
+      newStock,
+      productName: product.name,
+    };
+  }
+
+  const saleUpdate = db
+    .update(schema.sales)
+    .set({
+      status,
+      returnedAt: now,
+      returnReason: reason,
+      returnedBy: changedBy,
+      restocked: restock,
+    })
+    .where(and(eq(schema.sales.id, id), eq(schema.sales.status, "completed")));
+
+  if (restock && updatedProduct) {
+    const productUpdate = db
+      .update(schema.products)
+      .set({ colors: updatedProduct.colors, updatedAt: now })
+      .where(eq(schema.products.id, updatedProduct.id));
+    const movementInsert = db.insert(schema.stockMovements).values(
+      toMovementValues([
+        {
+          productId: updatedProduct.id,
+          productName: updatedProduct.productName,
+          colorName: sale.colorName,
+          size: sale.size,
+          prevStock: updatedProduct.prevStock,
+          newStock: updatedProduct.newStock,
+          kind: "return",
+          reason: reason ?? "Returned to stock",
+          changedBy,
+          ref: sale.receiptNo || sale.id,
+        },
+      ])
+    );
+    await db.batch([saleUpdate, productUpdate, movementInsert]);
+  } else {
+    await db.batch([saleUpdate]);
+  }
+
+  const [updated] = await db
+    .select()
+    .from(schema.sales)
+    .where(eq(schema.sales.id, id))
+    .limit(1);
+  if (!updated) return c.json({ error: "Sale not found" }, 404);
+  return c.json(toApiSale(updated));
 });
 
 export default app;

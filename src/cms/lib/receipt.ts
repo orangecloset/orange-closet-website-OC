@@ -105,8 +105,10 @@ const RECEIPT_STYLES = `
   .content-desc h4, .content-desc h5, .content-desc h6 {
     font-size: 12px; font-weight: 600; margin: 6px 0 2px;
   }
-  .content-desc strong { font-weight: 600; }
-  .content-desc em { font-style: italic; }
+  .content-desc strong,
+  .content-desc b { font-weight: 700; }
+  .content-desc em,
+  .content-desc i { font-style: italic; }
   .content-desc u { text-decoration: underline; }
   .content-desc s { text-decoration: line-through; }
   .content-desc ul { list-style: disc; padding-left: 18px; margin: 2px 0; }

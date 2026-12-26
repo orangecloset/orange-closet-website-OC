@@ -21,6 +21,7 @@ const SEARCH_DEBOUNCE_MS = 350;
 
 const KIND_BADGES: Record<StockMovement["kind"], { label: string; color: "green" | "blue" | "grey" }> = {
   sale: { label: "Sale", color: "green" },
+  return: { label: "Return", color: "blue" },
   edit: { label: "Adjustment", color: "blue" },
   create: { label: "Created", color: "grey" },
 };
@@ -130,7 +131,7 @@ export default function InventoryPage() {
   }, [statsQuery.isError, statsQuery.error, movementsQuery.isError, movementsQuery.error]);
 
   const handleOpenReceipt = (movement: StockMovement) => {
-    if (!movement.ref || movement.kind !== "sale") return;
+    if (!movement.ref || (movement.kind !== "sale" && movement.kind !== "return")) return;
     const win = openReceiptTab();
     if (!win) return;
     (async () => {
@@ -213,6 +214,7 @@ export default function InventoryPage() {
             <Select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
               <option value="all">All types</option>
               <option value="sale">Sale</option>
+              <option value="return">Return</option>
               <option value="edit">Adjustment</option>
               <option value="create">Created</option>
             </Select>
@@ -301,7 +303,7 @@ export default function InventoryPage() {
                       </td>
                       <td className="whitespace-nowrap py-3 pl-3 pr-6 text-sm text-[var(--fg-muted)]">
                         {m.ref ? (
-                          m.kind === "sale" ? (
+                          m.kind === "sale" || m.kind === "return" ? (
                             <button
                               type="button"
                               onClick={() => handleOpenReceipt(m)}
@@ -356,7 +358,7 @@ export default function InventoryPage() {
                 <p className="text-xs text-[var(--fg-base)]">{m.reason || "—"}</p>
                 <div>
                   {m.ref ? (
-                    m.kind === "sale" ? (
+                    m.kind === "sale" || m.kind === "return" ? (
                       <button
                         type="button"
                         onClick={() => handleOpenReceipt(m)}

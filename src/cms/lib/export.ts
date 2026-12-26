@@ -70,6 +70,7 @@ function columnIndent(col: ExportColumn): number {
 
 const KIND_LABELS: Record<StockMovement["kind"], string> = {
   sale: "Sale",
+  return: "Return",
   edit: "Adjustment",
   create: "Created",
 };
@@ -579,6 +580,7 @@ const SALES_COLUMNS: ExportColumn[] = [
   { header: "Phone", width: 16, numFmt: "@" },
   { header: "Email", width: 26, numFmt: "@" },
   { header: "Item Code", width: 14, numFmt: "@" },
+  { header: "Status", width: 12 },
 ];
 
 function buildSalesSheet(sales: RecentSale[]): ExportSheet {
@@ -587,8 +589,13 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
   const rows: CellValue[][] = sales.map((sale) => {
     const unitPrice = parsePrice(sale.price);
     const lineTotal = unitPrice * sale.quantity;
-    totalUnits += sale.quantity;
-    totalRevenue += lineTotal;
+    const isActive = sale.status !== "returned" && sale.status !== "voided";
+    if (isActive) {
+      totalUnits += sale.quantity;
+      totalRevenue += lineTotal;
+    }
+    const statusLabel =
+      sale.status === "returned" ? "Returned" : sale.status === "voided" ? "Voided" : "Completed";
     return [
       sale.receiptNo || "",
       new Date(sale.soldAt ?? sale.createdAt),
@@ -604,6 +611,7 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
       sale.customerPhone || "",
       sale.customerEmail || "",
       sale.itemCode || "",
+      statusLabel,
     ];
   });
 
@@ -621,15 +629,18 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
 }
 
 function buildSalesSummary(sales: RecentSale[]): SummarySection[] {
-  const totalUnits = sales.reduce((sum, s) => sum + s.quantity, 0);
-  const totalRevenue = sales.reduce(
+  const activeSales = sales.filter(
+    (s) => s.status !== "returned" && s.status !== "voided"
+  );
+  const totalUnits = activeSales.reduce((sum, s) => sum + s.quantity, 0);
+  const totalRevenue = activeSales.reduce(
     (sum, s) => sum + parsePrice(s.price) * s.quantity,
     0
   );
-  const avgSale = sales.length > 0 ? totalRevenue / sales.length : 0;
+  const avgSale = activeSales.length > 0 ? totalRevenue / activeSales.length : 0;
 
   const byDay = new Map<string, { count: number; units: number; revenue: number }>();
-  for (const sale of sales) {
+  for (const sale of activeSales) {
     const d = new Date(sale.soldAt ?? sale.createdAt);
     if (Number.isNaN(d.getTime())) continue;
     const key = formatLocalDateInput(d);
@@ -645,7 +656,7 @@ function buildSalesSummary(sales: RecentSale[]): SummarySection[] {
 
   const dayTotals: CellValue[] = [
     "TOTAL",
-    sales.length,
+    activeSales.length,
     totalUnits,
     Math.round(totalRevenue * 100) / 100,
   ];
@@ -655,7 +666,7 @@ function buildSalesSummary(sales: RecentSale[]): SummarySection[] {
       heading: "Overview",
       kind: "kv",
       rows: [
-        { label: "Total sales", value: sales.length, numFmt: NUM_FMT_INT },
+        { label: "Total sales", value: activeSales.length, numFmt: NUM_FMT_INT },
         { label: "Total units sold", value: totalUnits, numFmt: NUM_FMT_INT },
         {
           label: "Total revenue",
@@ -872,7 +883,7 @@ function buildInventorySummary(input: InventoryReportInput): SummarySection[] {
     },
   ];
 
-  const kindOrder: StockMovement["kind"][] = ["sale", "edit", "create"];
+  const kindOrder: StockMovement["kind"][] = ["sale", "return", "edit", "create"];
   const byKind = new Map<StockMovement["kind"], { count: number; added: number; removed: number }>();
   for (const m of input.movements) {
     const diff = m.newStock - m.prevStock;

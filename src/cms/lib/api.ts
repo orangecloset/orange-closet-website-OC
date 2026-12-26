@@ -121,7 +121,7 @@ export type StockMovement = {
   size: string;
   prevStock: number;
   newStock: number;
-  kind: "sale" | "edit" | "create";
+  kind: "sale" | "edit" | "create" | "return";
   reason: string | null;
   changedBy: string | null;
   ref: string | null;
@@ -248,6 +248,12 @@ export const api = {
 
   getSaleByReceipt: (receiptNo: string) =>
     request<RecentSale>(`/api/sales/by-receipt/${encodeURIComponent(receiptNo)}`),
+
+  returnSale: (id: string, input: { reason?: string; restock?: boolean }) =>
+    request<RecentSale>(`/api/sales/${encodeURIComponent(id)}/return`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   listStockMovementsPaged: (params: {
     page: number;
