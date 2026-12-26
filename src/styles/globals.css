@@ -6,25 +6,19 @@ font-weight: 400;
 src: url('/fonts/Poppins-Regular.ttf') format('truetype');
 }
 
+/* Dedicated family for rich product content so bold inside tables/lists works
+   without changing font weights used by the rest of the site. */
 @font-face {
 font-display: swap;
-font-family: 'Poppins';
+font-family: 'Poppins Rich';
 font-style: normal;
-font-weight: 500;
-src: url('/fonts/Poppins-Medium.ttf') format('truetype');
+font-weight: 400;
+src: url('/fonts/Poppins-Regular.ttf') format('truetype');
 }
 
 @font-face {
 font-display: swap;
-font-family: 'Poppins';
-font-style: normal;
-font-weight: 600;
-src: url('/fonts/Poppins-SemiBold.ttf') format('truetype');
-}
-
-@font-face {
-font-display: swap;
-font-family: 'Poppins';
+font-family: 'Poppins Rich';
 font-style: normal;
 font-weight: 700;
 src: url('/fonts/Poppins-Bold.ttf') format('truetype');
@@ -248,6 +242,9 @@ img { -webkit-user-drag: none; user-select: none; }
   font-weight: 600;
 }
 
+.rich-content {
+  font-family: 'Poppins Rich', 'Poppins', sans-serif;
+}
 .rich-content > * + * { margin-top: 0.5rem; }
 .rich-content p { margin: 0; }
 .rich-content h1, .rich-content h2, .rich-content h3,
