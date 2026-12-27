@@ -26,7 +26,6 @@ function GalleryImage({
   eager,
   onError,
   adaptBg,
-  mobileTallCover,
 }: {
   src: string;
   alt: string;
@@ -34,20 +33,9 @@ function GalleryImage({
   eager?: boolean;
   onError?: (src: string) => void;
   adaptBg?: boolean;
-  mobileTallCover?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   const [wide, setWide] = useState(false);
-  const [tall, setTall] = useState(false);
-  const imageRef = useRef<HTMLImageElement>(null);
-
-  useLayoutEffect(() => {
-    const img = imageRef.current;
-    if (img?.complete && img.naturalWidth > 0) {
-      setWide(img.naturalWidth > img.naturalHeight);
-      setTall(img.naturalHeight > img.naturalWidth);
-    }
-  }, [src]);
 
   if (failed) {
     return (
@@ -58,11 +46,9 @@ function GalleryImage({
   }
   return (
     <img
-      ref={imageRef}
       src={src}
       alt={alt}
       className={`${className ?? ""} ${adaptBg ? (wide ? "bg-white" : "bg-[#f5f5f5]") : ""}`}
-      style={mobileTallCover && tall ? { objectFit: "cover" } : undefined}
       crossOrigin="anonymous"
       loading={eager ? "eager" : "lazy"}
       decoding="async"
@@ -70,7 +56,6 @@ function GalleryImage({
       onLoad={(e) => {
         const img = e.currentTarget;
         setWide(img.naturalWidth > img.naturalHeight);
-        setTall(img.naturalHeight > img.naturalWidth);
       }}
       onError={() => {
         setFailed(true);
@@ -946,7 +931,6 @@ export default function ProductDetailPage() {
                           eager={idx === 0}
                           onError={handleImageError}
                           adaptBg={viewport === "mobile"}
-                          mobileTallCover={viewport === "mobile"}
                         />
                       </div>
                     ))}
