@@ -159,6 +159,23 @@ export type InventoryStats = {
 export const api = {
   getProduct: (id: string) => request<CmsProduct>(`/api/products/${id}`),
 
+  renameCategory: (oldSlug: string, newSlug: string) =>
+    request<{ ok: true; updatedCount: number }>("/api/products/rename-category", {
+      method: "PATCH",
+      body: JSON.stringify({ oldSlug, newSlug }),
+    }),
+
+  renameSubCategory: (
+    type: string,
+    oldSlug: string,
+    newSlug: string,
+    newLabel: string
+  ) =>
+    request<{ ok: true; updatedCount: number }>("/api/products/rename-sub-category", {
+      method: "PATCH",
+      body: JSON.stringify({ type, oldSlug, newSlug, newLabel }),
+    }),
+
   getProductsByIds: (ids: string[]) =>
     request<PagedProducts>(
       `/api/products?ids=${encodeURIComponent(ids.join(","))}&limit=${Math.max(1, ids.length)}`

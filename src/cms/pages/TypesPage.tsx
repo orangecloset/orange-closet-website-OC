@@ -24,6 +24,8 @@ export default function TypesPage() {
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [savingType, setSavingType] = useState(false);
   const [savingSub, setSavingSub] = useState(false);
+  const [uploadingType, setUploadingType] = useState(false);
+  const [uploadingSub, setUploadingSub] = useState(false);
 
   const [subCategoryTarget, setSubCategoryTarget] = useState<ProductTypeInfo | null>(null);
   const [subForm, setSubForm] = useState<SubCategoryForm>(emptySubCategory);
@@ -79,6 +81,12 @@ export default function TypesPage() {
     }
     setSavingSub(true);
     try {
+      if (editingSubIndex !== null) {
+        const oldSlug = subCategoryTarget.categories[editingSubIndex]?.slug;
+        if (oldSlug) {
+          await api.renameSubCategory(subCategoryTarget.slug, oldSlug, slug, entry.label);
+        }
+      }
       updateType(subCategoryTarget.slug, { categories });
       await flushSaves();
       showToast(editingSubIndex !== null ? "Sub-category updated." : "Sub-category added.");
@@ -118,7 +126,14 @@ export default function TypesPage() {
     e.preventDefault();
     if (typeSlugTaken || typeSlugReserved) return;
     const slug = form.slug.trim() || slugify(form.label);
-    const route = form.route.trim() || `/${slug}`;
+    let route = form.route.trim() || `/${slug}`;
+    if (
+      editing &&
+      editing.slug !== slug &&
+      route.replace(/^\/+|\/+$/g, "").toLowerCase() === editing.slug.toLowerCase()
+    ) {
+      route = `/${slug}`;
+    }
     const payload = {
       slug,
       label: form.label.trim() || slug,
@@ -131,6 +146,9 @@ export default function TypesPage() {
     setSavingType(true);
     try {
       if (editing) {
+        if (editing.slug !== slug) {
+          await api.renameCategory(editing.slug, slug);
+        }
         updateType(editing.slug, payload);
         await flushSaves();
         showToast("Category updated.");
@@ -377,6 +395,8 @@ export default function TypesPage() {
         typeSlugTaken={typeSlugTaken}
         typeSlugReserved={typeSlugReserved}
         savingType={savingType}
+        uploadingType={uploadingType}
+        onUploadBusyChange={setUploadingType}
         onSubmit={handleSubmit}
       />
 
@@ -389,6 +409,8 @@ export default function TypesPage() {
         setSubForm={setSubForm}
         subSlugConflict={subSlugConflict}
         savingSub={savingSub}
+        uploadingSub={uploadingSub}
+        onUploadBusyChange={setUploadingSub}
         onSubmit={handleSubCategorySubmit}
         onEditSubCategory={openEditSubCategory}
         onSetSubDeleteIndex={setSubDeleteIndex}

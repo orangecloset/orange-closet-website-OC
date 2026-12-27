@@ -32,6 +32,60 @@ function hasInvalidStock(colors: unknown): boolean {
 
 const app = new Hono<{ Bindings: Env }>();
 
+app.patch("/rename-category", async (c) => {
+  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req.json<{ oldSlug?: string; newSlug?: string }>();
+  const oldSlug = body?.oldSlug?.trim();
+  const newSlug = body?.newSlug?.trim();
+  if (!oldSlug || !newSlug) return c.json({ error: "Missing category slugs" }, 400);
+  if (oldSlug === newSlug) return c.json({ ok: true, updatedCount: 0 });
+
+  const db = getDb(c.env);
+  const updated = await db
+    .update(schema.products)
+    .set({ type: newSlug, updatedAt: new Date() })
+    .where(eq(schema.products.type, oldSlug))
+    .returning({ id: schema.products.id });
+
+  return c.json({ ok: true, updatedCount: updated.length });
+});
+
+app.patch("/rename-sub-category", async (c) => {
+  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req.json<{
+    type?: string;
+    oldSlug?: string;
+    newSlug?: string;
+    newLabel?: string;
+  }>();
+  const type = body?.type?.trim();
+  const oldSlug = body?.oldSlug?.trim();
+  const newSlug = body?.newSlug?.trim();
+  const newLabel = body?.newLabel?.trim();
+  if (!type || !oldSlug || !newSlug || !newLabel) {
+    return c.json({ error: "Missing sub-category values" }, 400);
+  }
+
+  const db = getDb(c.env);
+  const updated = await db
+    .update(schema.products)
+    .set({
+      category: newSlug,
+      categoryLabel: newLabel,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(schema.products.type, type), eq(schema.products.category, oldSlug)))
+    .returning({ id: schema.products.id });
+
+  return c.json({ ok: true, updatedCount: updated.length });
+});
+
 app.get("/", async (c) => {
   const catalogToken = c.req.header("x-catalog-token");
   if (!(await getCatalogAccess(c.env, c.req.header("authorization"), catalogToken))) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
@@ -250,10 +250,15 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
   const [activeTab, setActiveTab] = useState("general");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [uploadTaskCount, setUploadTaskCount] = useState(0);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [stockProduct, setStockProduct] = useState<CmsProduct | null>(editing ?? null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [ownSizes, setOwnSizes] = useState<Set<string>>(() => new Set());
+
+  const handleUploadBusyChange = useCallback((busy: boolean) => {
+    setUploadTaskCount((count) => Math.max(0, count + (busy ? 1 : -1)));
+  }, []);
 
   const [colors, setColors] = useState<ColorInput[]>(
     editing?.colors.length
@@ -325,23 +330,33 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
   const hasDuplicateColorSizes = colors.some((c) => duplicateKeys(c.sizes).size > 0);
 
   const stockGroups = useMemo(() => {
-    const savedKeys = isEditing
-      ? new Set(
-          (editing?.colors ?? []).flatMap((color) =>
-            (color.sizes ?? []).map((variant) => `${color.name}::${variant.size}`)
-          )
-        )
-      : null;
-
     return colors.map((color, index) => ({
       name: color.name || `Color ${index + 1}`,
       hexes: color.hexes.map(normalizeHex),
       colorIndex: index,
-      rows: (color.sizes.length > 0 ? color.sizes : ["One Size"]).map((size) => ({
-        size,
-        value: color.stockBySize[size] ?? "",
-        editable: !savedKeys || !savedKeys.has(`${color.name}::${size}`),
-      })),
+      rows: (color.sizes.length > 0 ? color.sizes : ["One Size"]).map((size, sizeIndex) => {
+        if (!isEditing) {
+          return { size, value: color.stockBySize[size] ?? "", editable: true };
+        }
+        const oldByName = (editing?.colors ?? []).find(
+          (oldColor) => oldColor.name === color.name
+        );
+        const oldByPosition = (editing?.colors ?? [])[index];
+        const oldColor = oldByName ?? oldByPosition;
+        const oldVariant =
+          (oldColor?.sizes ?? []).find((variant) => variant.size === size)
+          ?? (oldColor?.sizes ?? [])[sizeIndex];
+        const oldStock = oldVariant
+          ? Number(oldVariant.stock)
+          : Number.NaN;
+        return {
+          size,
+          value:
+            color.stockBySize[size]
+            || (Number.isFinite(oldStock) && oldStock !== 0 ? String(oldStock) : ""),
+          editable: !oldVariant,
+        };
+      }),
     }));
   }, [isEditing, editing, colors]);
 
@@ -577,6 +592,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (uploadTaskCount > 0) return;
     if (!validate()) return;
     const categoryLabel = categories.find((c) => c.slug === category)?.label ?? category ?? "";
 
@@ -702,8 +718,8 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
         actions={
           <>
             <Link to="/cms-admin/products"><Button variant="secondary" size="header">Cancel</Button></Link>
-            <Button variant="primary" size="header" form="product-form" type="submit" disabled={saving}>
-              {saving ? "Saving…" : "Save"}
+            <Button variant="primary" size="header" form="product-form" type="submit" disabled={saving || uploadTaskCount > 0}>
+              {saving ? "Saving…" : uploadTaskCount > 0 ? "Uploading…" : "Save"}
             </Button>
           </>
         }
@@ -971,6 +987,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                               <UploadButton
                                 label="Upload"
                                 multiple
+                                onBusyChange={handleUploadBusyChange}
                                 onUploaded={(url) => {
                                   setColors((prev) =>
                                     prev.map((c, i) =>
@@ -1007,6 +1024,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                     <UploadButton
                                       label="Upload"
                                       multiple
+                                      onBusyChange={handleUploadBusyChange}
                                       onUploaded={(url) => addSizeImage(index, sz, url)}
                                     />
                                   </div>
@@ -1170,10 +1188,10 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
           size="base"
           form="product-form"
           type="submit"
-          disabled={saving}
+          disabled={saving || uploadTaskCount > 0}
           className="flex-1"
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? "Saving…" : uploadTaskCount > 0 ? "Uploading…" : "Save"}
         </Button>
       </div>
 

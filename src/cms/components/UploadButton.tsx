@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 import { MAX_UPLOAD_MB, uploadImage, type UploadPreset } from "../lib/cloudinary";
 import { useToast } from "../store/toastContext";
@@ -8,11 +8,13 @@ const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 export function UploadButton({
   onUploaded,
+  onBusyChange,
   label = "Upload",
   preset = "product",
   multiple = false,
 }: {
   onUploaded: (url: string) => void;
+  onBusyChange?: (busy: boolean) => void;
   label?: string;
   preset?: UploadPreset;
   multiple?: boolean;
@@ -21,6 +23,19 @@ export function UploadButton({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const { showToast } = useToast();
+  const reportedBusyRef = useRef(false);
+
+  useEffect(() => {
+    if (reportedBusyRef.current === busy) return;
+    reportedBusyRef.current = busy;
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    return () => {
+      if (reportedBusyRef.current) onBusyChange?.(false);
+    };
+  }, [onBusyChange]);
 
   const handleFiles = async (files: File[]) => {
     const images = files.filter((file) => file.type.startsWith("image/"));
