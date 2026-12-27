@@ -7,6 +7,7 @@ import type { CmsProduct, RecentSale } from "../../data/store-types";
 import { randomString } from "../lib/utils";
 import { api, apiErrorMessage, type Inquiry, type SaleInput } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
+import { usePersistentState } from "../lib/persistedState";
 import { downloadReceiptPdf, parsePrice, type ReceiptData } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
 import { productColorCss, variantImage } from "../../data/products";
@@ -373,11 +374,11 @@ export default function SoldPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistentState("sell:page", 1);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [typeFilter, setTypeFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = usePersistentState("sell:category", "all");
+  const [typeFilter, setTypeFilter] = usePersistentState("sell:type", "all");
 
   const [ticketLines, setTicketLines] = useState<TicketLine[]>([]);
   const [activeInquiry, setActiveInquiry] = useState<Inquiry | null>(null);
@@ -434,10 +435,6 @@ export default function SoldPage() {
   const totalItems = productsQuery.data?.totalItems ?? 0;
   const totalPages = productsQuery.data?.totalPages ?? 1;
   const loading = productsQuery.isPending;
-
-  useEffect(() => {
-    setPage(1);
-  }, [categoryFilter, typeFilter]);
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -880,6 +877,7 @@ export default function SoldPage() {
                 onChange={(e) => {
                   setTypeFilter(e.target.value);
                   setCategoryFilter("all");
+                  setPage(1);
                 }}
                 aria-label="Category"
                 className="w-full xl:w-36"
@@ -893,7 +891,10 @@ export default function SoldPage() {
               </Select>
               <Select
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
                 aria-label="Subcategory"
                 disabled={categoryOptions.length === 0}
                 className="w-full xl:w-40"
@@ -1409,10 +1410,6 @@ export default function SoldPage() {
           </>
         }
       >
-        <p className="mb-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--fg-muted)]">
-          Confirming will record {ticketLines.length === 1 ? "the sale" : `${ticketLines.length} sales`}, update stock, and
-          generate {ticketLines.length === 1 ? "a receipt" : "receipts"}. Receipts are available in Sales History.
-        </p>
         {activeInquiry && (
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Badge color="green" size="xsmall">Inquiry</Badge>

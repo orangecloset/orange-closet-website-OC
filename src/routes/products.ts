@@ -316,9 +316,6 @@ app.post("/:id/stock-adjustments", async (c) => {
 app.post("/bulk-delete", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
-  if (authUser.role !== "super_admin") {
-    return c.json({ error: "Only super admins can bulk delete products." }, 403);
-  }
 
   const body = await c.req.json<{ ids?: unknown }>().catch(() => null);
   const rawIds = Array.isArray(body?.ids) ? body.ids : [];

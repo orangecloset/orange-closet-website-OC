@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Plus, X, Ban, Copy, Check, Eye, EyeOff, Trash2, TriangleAlert } from "lucide-react";
+import { Plus, X, Ban, Copy, Eye, EyeOff, Trash2, TriangleAlert } from "lucide-react";
 import { useCms } from "../store/cmsContext";
 import { authHeaders } from "../store/auth";
 import type { AnnouncementMessage, FooterLink } from "../../data/store-types";
@@ -113,7 +113,6 @@ export default function SettingsPage() {
     });
   };
 
-  const [copied, setCopied] = useState<string | null>(null);
   const [pinVisibleId, setPinVisibleId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -143,13 +142,12 @@ export default function SettingsPage() {
     }
   };
 
-  const copy = async (text: string, key: string) => {
+  const copy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(key);
-      setTimeout(() => setCopied(null), 1500);
+      showToast(label);
     } catch {
-      void 0;
+      showToast("Couldn't copy to clipboard. Please try again.", false, "error");
     }
   };
 
@@ -625,9 +623,6 @@ export default function SettingsPage() {
               <p className="text-xs font-medium text-[var(--tag-red-text)]">
                 Never share this link with anyone outside your staff.
               </p>
-              <p className="text-xs text-[var(--tag-red-text)]">
-                If a PIN is leaked, revoke the link immediately.
-              </p>
             </div>
           </div>
           <div className="flex flex-col divide-y divide-[var(--border-subtle)]">
@@ -639,6 +634,48 @@ export default function SettingsPage() {
             {links.map((link) => {
               const url = `${window.location.origin}/catalog/${link.uid}`;
               const pinVisible = pinVisibleId === link.uid;
+              const linkActions = [
+                {
+                  label: "Copy link",
+                  icon: <Copy className="h-4 w-4" />,
+                  onClick: () => void copy(url, "Link copied."),
+                },
+                ...(link.pin
+                  ? [
+                      {
+                        label: pinVisible ? "Hide PIN" : "Show PIN",
+                        icon: pinVisible ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        ),
+                        onClick: () =>
+                          setPinVisibleId(pinVisible ? null : link.uid),
+                      },
+                      {
+                        label: "Copy PIN",
+                        icon: <Copy className="h-4 w-4" />,
+                        onClick: () => void copy(link.pin!, "PIN copied."),
+                      },
+                    ]
+                  : []),
+                ...(link.active
+                  ? [
+                      {
+                        label: "Revoke",
+                        icon: <Ban className="h-4 w-4" />,
+                        onClick: () => revokeCatalogLink(link.uid),
+                      },
+                    ]
+                  : [
+                      {
+                        label: "Delete",
+                        icon: <Trash2 className="h-4 w-4" />,
+                        danger: true,
+                        onClick: () => setDeleteTarget(link.uid),
+                      },
+                    ]),
+              ];
               return (
                 <div key={link.uid} className="flex flex-col gap-3 px-4 py-4 sm:px-6">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -647,84 +684,26 @@ export default function SettingsPage() {
                       <code className="max-w-full truncate rounded-md bg-[var(--bg-subtle)] px-2 py-1 font-mono text-xs text-[var(--fg-base)]">
                         {url}
                       </code>
-                      <button
-                        type="button"
-                        onClick={() => copy(url, `link-${link.uid}`)}
-                        aria-label="Copy link"
-                        className="rounded-sm p-1 text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                      >
-                        {copied === `link-${link.uid}` ? (
-                          <Check className="h-4 w-4 text-[var(--tag-green-text)]" />
-                        ) : (
-                          <Copy className="h-4 w-4" />
-                        )}
-                      </button>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2 sm:justify-end">
                       {link.active ? (
                         <Badge color="green">Active</Badge>
                       ) : (
                         <Badge color="red">Revoked</Badge>
                       )}
+                      <ActionMenu items={linkActions} />
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-[var(--fg-muted)]">PIN</span>
-                      <>
-                        <code className="rounded-md bg-[var(--bg-subtle)] px-2 py-1 font-mono text-xs text-[var(--fg-base)]">
-                          {pinVisible && link.pin ? link.pin : "••••••••"}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => setPinVisibleId(pinVisible ? null : link.uid)}
-                          aria-label={pinVisible ? "Hide PIN" : "Show PIN"}
-                          className="rounded-sm p-1 text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                        >
-                          {pinVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const pin = link.pin;
-                            if (pin) copy(pin, `pin-${link.uid}`);
-                          }}
-                          aria-label="Copy PIN"
-                          className="rounded-sm p-1 text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                        >
-                          {copied === `pin-${link.uid}` ? (
-                            <Check className="h-4 w-4 text-[var(--tag-green-text)]" />
-                          ) : (
-                            <Copy className="h-4 w-4" />
-                          )}
-                        </button>
-                      </>
+                      <code className="rounded-md bg-[var(--bg-subtle)] px-2 py-1 font-mono text-xs text-[var(--fg-base)]">
+                        {pinVisible && link.pin ? link.pin : "••••••••"}
+                      </code>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-xs text-[var(--fg-muted)]">
-                        {formatDateTime(link.createdAt)}
-                      </span>
-                      <ActionMenu
-                        items={[
-                          ...(link.active
-                            ? [
-                                {
-                                  label: "Revoke",
-                                  icon: <Ban className="h-4 w-4" />,
-                                  onClick: () => revokeCatalogLink(link.uid),
-                                },
-                              ]
-                            : [
-                                {
-                                  label: "Delete",
-                                  icon: <Trash2 className="h-4 w-4" />,
-                                  danger: true,
-                                  onClick: () => setDeleteTarget(link.uid),
-                                },
-                              ]),
-                        ]}
-                      />
-                    </div>
+                    <span className="text-xs text-[var(--fg-muted)]">
+                      {formatDateTime(link.createdAt)}
+                    </span>
                   </div>
                 </div>
               );

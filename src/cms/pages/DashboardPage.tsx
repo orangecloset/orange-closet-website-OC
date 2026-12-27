@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { useCms } from "../store/cmsContext";
@@ -10,6 +10,7 @@ import {
 } from "../lib/queries";
 import { Badge, Container, Header, StatCard } from "../components/ui";
 import SalesLineChart from "../components/SalesLineChart";
+import { usePersistentState } from "../lib/persistedState";
 import { timeAgo } from "../lib/utils";
 
 const EMPTY_STATS: ProductStats = {
@@ -48,8 +49,8 @@ export default function DashboardPage() {
   const salesError = salesQuery.isError
     ? "Couldn't load sales data. Refresh to try again."
     : "";
-  const [range, setRange] = useState<7 | 30 | 90>(30);
-  const [showAllStats, setShowAllStats] = useState(false);
+  const [range, setRange] = usePersistentState<7 | 30 | 90>("dashboard:range", 30);
+  const [showAllStats, setShowAllStats] = usePersistentState("dashboard:show-all-stats", false);
 
   const salesDays = useMemo(() => sales?.days ?? [], [sales]);
   const lastDay = salesDays[salesDays.length - 1];

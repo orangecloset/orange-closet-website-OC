@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
+import { Ban, ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useCms } from "../store/cmsContext";
 import type { RecentSale } from "../../data/store-types";
 import { api, apiErrorMessage } from "../lib/api";
 import type { PagedSales } from "../lib/api";
 import { parsePrice, downloadReceiptPdf, openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
-import { Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal } from "../components/ui";
+import { ActionMenu, Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal } from "../components/ui";
 import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
 import { exportSalesReport, fetchAllSales } from "../lib/export";
 import { invalidateInventory, invalidateProducts } from "../lib/queries";
+import { usePersistentState } from "../lib/persistedState";
 import { useToast } from "../store/toastContext";
 
 const PAGE_SIZE = 50;
@@ -37,7 +38,7 @@ export default function SalesHistoryPage() {
   const [items, setItems] = useState<RecentSale[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistentState("sales-history:page", 1);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -162,6 +163,55 @@ export default function SalesHistoryPage() {
     }
   };
 
+  const renderSaleActions = (sale: RecentSale) => {
+    const status = sale.status ?? "completed";
+    if (status === "returned") {
+      return (
+        <span
+          title="Returned"
+          aria-label="Returned"
+          className="flex h-7 w-7 items-center justify-center text-[var(--fg-muted)]"
+        >
+          <RotateCcw className="h-4 w-4" />
+        </span>
+      );
+    }
+    if (status === "voided") {
+      return (
+        <span
+          title="Voided"
+          aria-label="Voided"
+          className="flex h-7 w-7 items-center justify-center text-[var(--fg-muted)]"
+        >
+          <Ban className="h-4 w-4" />
+        </span>
+      );
+    }
+    return (
+      <div onClick={(e) => e.stopPropagation()}>
+        <ActionMenu
+          items={[
+            {
+              label: "Return or void sale",
+              icon: <RotateCcw className="h-4 w-4" />,
+              onClick: () => openReturnModal(sale),
+            },
+            {
+              label: downloadingId === sale.id ? "Downloading…" : "Download receipt",
+              icon:
+                downloadingId === sale.id ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                ),
+              onClick: () => void handleDownload(sale),
+            },
+          ]}
+        />
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-y-3">
       <Header
@@ -192,7 +242,7 @@ export default function SalesHistoryPage() {
                 <th className="w-[12%] px-3 py-2.5 text-right font-medium">Total</th>
                 <th className="w-[13%] px-3 py-2.5 font-medium">Date Sold</th>
                 <th className="w-[11%] px-3 py-2.5 font-medium">Sold By</th>
-                <th className="w-[9%] px-3 py-2.5 font-medium"></th>
+                <th className="w-[9%] px-3 py-2.5 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -277,38 +327,8 @@ export default function SalesHistoryPage() {
                         </span>
                       </td>
                       <td className="px-3 py-3">
-                        <div className="flex items-center justify-end gap-0.5">
-                          {status === "completed" && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openReturnModal(s);
-                              }}
-                              title="Return or void sale"
-                              aria-label={`Return or void sale ${s.receiptNo || s.id}`}
-                              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                            >
-                              <RotateCcw className="h-4 w-4" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDownload(s);
-                            }}
-                            disabled={downloadingId === s.id}
-                            title="Download PDF receipt"
-                            aria-label={`Download PDF receipt ${s.receiptNo || s.id}`}
-                            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)] disabled:opacity-50"
-                          >
-                            {downloadingId === s.id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Download className="h-4 w-4" />
-                            )}
-                          </button>
+                        <div className="flex items-center justify-end">
+                          {renderSaleActions(s)}
                         </div>
                       </td>
                     </tr>
@@ -362,7 +382,10 @@ export default function SalesHistoryPage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-sm font-medium text-[var(--fg-base)]">{formatMoney(total)}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-sm font-medium text-[var(--fg-base)]">{formatMoney(total)}</span>
+                      {renderSaleActions(s)}
+                    </div>
                     <div className="flex items-center gap-1">
                       {status === "returned" && <Badge color="blue">Returned</Badge>}
                       {status === "voided" && <Badge color="red">Voided</Badge>}
@@ -370,42 +393,7 @@ export default function SalesHistoryPage() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[var(--fg-muted)]">Tap to view receipt</span>
-                  <div className="flex items-center gap-1">
-                    {status === "completed" && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openReturnModal(s);
-                        }}
-                        title="Return or void sale"
-                        aria-label={`Return or void sale ${s.receiptNo || s.id}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
-                      >
-                        <RotateCcw className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDownload(s);
-                      }}
-                      disabled={downloadingId === s.id}
-                      title="Download PDF receipt"
-                      aria-label={`Download PDF receipt ${s.receiptNo || s.id}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)] disabled:opacity-50"
-                    >
-                      {downloadingId === s.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Download className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+                <span className="text-xs text-[var(--fg-muted)]">Tap to view receipt</span>
               </div>
             );
           })}

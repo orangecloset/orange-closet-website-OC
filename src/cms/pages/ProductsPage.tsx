@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2, Search, Pencil, SwatchBook, ShoppingBag, Loader2, ListFilter, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2, Search, Pencil, SwatchBook, ShoppingBag, Loader2, ListFilter, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
-import { getCmsSession } from "../store/auth";
 import { apiErrorMessage } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
+import { usePersistentState } from "../lib/persistedState";
 import { isNewProduct, type CmsProduct, type ProductStatus } from "../../data/store-types";
 import { ActionMenu, Badge, Button, Checkbox, ConfirmDialog, Container, Header, Input, Label, MobileList, Select, Tabs } from "../components/ui";
 import { StockAdjustModal } from "../components/StockAdjustModal";
@@ -55,36 +55,33 @@ function daysUntilPurge(deletedAt?: string | null): number | null {
   return Math.max(0, Math.ceil(ms / (24 * 60 * 60 * 1000)));
 }
 
-function summarizeProductNames(products: CmsProduct[], maxVisible = 3): string {
-  if (products.length === 0) return "";
-  const shown = products.slice(0, maxVisible).map((p) => p.name);
-  const remaining = products.length - shown.length;
-  return remaining > 0 ? `${shown.join(", ")}, +${remaining} more` : shown.join(", ");
-}
-
 function DeleteImpactPreview({ products }: { products: CmsProduct[] }) {
   if (products.length === 0) return null;
-  const productsWithStock = products.filter((p) => totalStock(p) > 0);
-  const totalUnits = productsWithStock.reduce((sum, p) => sum + totalStock(p), 0);
-  const namesSummary = summarizeProductNames(products);
+  const visible = products.slice(0, 3);
+  const remaining = products.length - visible.length;
 
   return (
-    <div className="flex flex-col gap-2.5 text-xs">
-      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2.5">
-        <p className="font-medium text-[var(--fg-muted)]">
-          {products.length === 1 ? "Product" : `Selected (${products.length})`}
-        </p>
-        <p className="mt-0.5 text-[13px] font-medium text-[var(--fg-base)]">{namesSummary}</p>
-      </div>
-      {totalUnits > 0 && (
-        <div className="flex items-start gap-2 rounded-md border border-[var(--tag-red-border)] bg-[var(--tag-red-bg)] px-3 py-2.5 text-[var(--tag-red-text)]">
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <p className="leading-relaxed">
-            {products.length === 1
-              ? `This product still has ${totalUnits} unit${totalUnits === 1 ? "" : "s"} in stock.`
-              : `${productsWithStock.length} selected product${productsWithStock.length === 1 ? "" : "s"} still ${productsWithStock.length === 1 ? "has" : "have"} ${totalUnits} unit${totalUnits === 1 ? "" : "s"} in stock.`}
-          </p>
-        </div>
+    <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2.5">
+      <p className="text-xs font-medium text-[var(--fg-muted)]">
+        {products.length === 1 ? "Product" : `Selected (${products.length})`}
+      </p>
+      <ul className="mt-1.5 flex flex-col gap-1">
+        {visible.map((p) => (
+          <li key={p.id} className="flex items-baseline justify-between gap-3 text-[13px]">
+            <span className="min-w-0 truncate text-[var(--fg-base)]" title={p.name}>
+              {p.name}
+            </span>
+            <span
+              className="shrink-0 tabular-nums text-[var(--fg-muted)]"
+              title={`${totalStock(p)} unit(s) in stock`}
+            >
+              {totalStock(p)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {remaining > 0 && (
+        <p className="mt-1 text-xs text-[var(--fg-muted)]">+{remaining} more</p>
       )}
     </div>
   );
@@ -109,18 +106,17 @@ function EmptyProducts({ filtered, isDeletedView, onClear }: { filtered: boolean
 
 export default function ProductsPage() {
   const { types, settings, deleteProduct, restoreProduct, bulkDeleteProducts, bulkRestoreProducts, bulkUpdateStatus } = useCms();
-  const isSuperAdmin = getCmsSession()?.role === "super_admin";
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistentState("products:page", 1);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [availabilityFilter, setAvailabilityFilter] = useState("all");
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = usePersistentState<string>("products:type", "all");
+  const [categoryFilter, setCategoryFilter] = usePersistentState<string>("products:category", "all");
+  const [statusFilter, setStatusFilter] = usePersistentState("products:status", "all");
+  const [availabilityFilter, setAvailabilityFilter] = usePersistentState("products:availability", "all");
+  const [filtersOpen, setFiltersOpen] = usePersistentState("products:filters-open", false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
@@ -131,18 +127,13 @@ export default function ProductsPage() {
   const suggestions = suggestionsQuery.data?.data ?? [];
 
   useEffect(() => {
-    setCategoryFilter("all");
-    setPage(1);
-  }, [typeFilter]);
-
-  useEffect(() => {
     if (!filtersOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setFiltersOpen(false);
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [filtersOpen]);
+  }, [filtersOpen, setFiltersOpen]);
 
   const categoryOptions = useMemo(
     () => (typeFilter === "all" ? [] : types.find((t) => t.slug === typeFilter)?.categories ?? []),
@@ -162,18 +153,20 @@ export default function ProductsPage() {
   const totalItems = productsQuery.data?.totalItems ?? 0;
   const totalPages = productsQuery.data?.totalPages ?? 1;
   const loading = productsQuery.isPending;
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Selection is kept as a map so products chosen from search across pages
+  // stay selected even when the visible list or search query changes.
+  const [selectedProducts, setSelectedProducts] = useState<Map<string, CmsProduct>>(() => new Map());
+  const selectedIds = useMemo(() => new Set(selectedProducts.keys()), [selectedProducts]);
 
-  useEffect(() => {
-    const currentIds = new Set(items.map((p) => p.id));
-    setSelectedIds((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (currentIds.has(id)) next.add(id);
-      }
-      return next.size === prev.size ? prev : next;
+  const clearSelection = () => setSelectedProducts(new Map());
+
+  const deselectIds = (ids: Iterable<string>) => {
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      for (const id of ids) next.delete(id);
+      return next;
     });
-  }, [items]);
+  };
 
   const reload = invalidateProducts;
 
@@ -220,23 +213,31 @@ export default function ProductsPage() {
     });
   }
   const activeFilterCount = activeChips.length;
-  // The "Recently Deleted" tab is a view, not an extra filter, so it should
-  // still show the dedicated empty-trash message when no filters are applied.
-  const hasActiveFilters =
-    activeFilterCount > 0 || (statusFilter !== "all" && statusFilter !== "deleted");
+  // Tabs are views, not filters; only the filter controls count here so an
+  // empty Draft/Recently Deleted tab doesn't show a "Clear filters" action.
+  const hasActiveFilters = activeFilterCount > 0;
 
   const allPageSelected = pageItems.length > 0 && pageItems.every((p) => selectedIds.has(p.id));
 
   const toggleSelectAll = () => {
-    if (allPageSelected) {
-      setSelectedIds((prev) => { const next = new Set(prev); pageItems.forEach((p) => next.delete(p.id)); return next; });
-    } else {
-      setSelectedIds((prev) => { const next = new Set(prev); pageItems.forEach((p) => next.add(p.id)); return next; });
-    }
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      if (allPageSelected) {
+        pageItems.forEach((p) => next.delete(p.id));
+      } else {
+        pageItems.forEach((p) => next.set(p.id, p));
+      }
+      return next;
+    });
   };
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const toggleSelect = (product: CmsProduct) => {
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      if (next.has(product.id)) next.delete(product.id);
+      else next.set(product.id, product);
+      return next;
+    });
   };
 
   const openStocks = (product: CmsProduct) => {
@@ -247,14 +248,12 @@ export default function ProductsPage() {
 
   const handleBulkAction = async () => {
     if (!bulkAction) return;
-    const ids = Array.from(selectedIds);
-    if (bulkAction === "delete") {
-      setConfirmBulkDelete(true);
-    } else if (bulkAction === "restore") {
+    const ids = Array.from(selectedProducts.keys());
+    if (bulkAction === "restore") {
       try {
         await bulkRestoreProducts(ids);
         showToast(`Restored ${ids.length} product(s).`);
-        setSelectedIds(new Set());
+        clearSelection();
         setBulkAction(null);
         reload();
       } catch (err) {
@@ -263,20 +262,20 @@ export default function ProductsPage() {
     } else if (bulkAction === "status") {
       await bulkUpdateStatus(ids, bulkStatusTarget);
       showToast(`Status updated for ${ids.length} product(s).`);
-      setSelectedIds(new Set());
+      clearSelection();
       setBulkAction(null);
       reload();
     }
   };
 
   const singleDeleteProduct = useMemo(
-    () => (deleteTarget ? pageItems.find((p) => p.id === deleteTarget) ?? null : null),
-    [deleteTarget, pageItems]
+    () => (deleteTarget ? selectedProducts.get(deleteTarget) ?? pageItems.find((p) => p.id === deleteTarget) ?? null : null),
+    [deleteTarget, pageItems, selectedProducts]
   );
 
   const bulkDeleteProductsList = useMemo(
-    () => pageItems.filter((p) => selectedIds.has(p.id)),
-    [pageItems, selectedIds]
+    () => Array.from(selectedProducts.values()),
+    [selectedProducts]
   );
 
   return (
@@ -299,7 +298,7 @@ export default function ProductsPage() {
           <div className="flex flex-col gap-3 px-4 pt-2 pb-4 sm:px-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1 overflow-x-auto sm:overflow-visible">
-                <Tabs items={STATUS_FILTERS} active={statusFilter} onChange={(key) => { setStatusFilter(key); setBulkAction(null); setSelectedIds(new Set()); setPage(1); }} />
+                <Tabs items={STATUS_FILTERS} active={statusFilter} onChange={(key) => { setStatusFilter(key); setBulkAction(null); clearSelection(); setPage(1); }} />
               </div>
               <Button
                 variant="secondary"
@@ -337,32 +336,43 @@ export default function ProductsPage() {
                     suggestions.map((p) => {
                       const thumb = p.colors[0]?.images[0];
                       return (
-                        <button
+                        <div
                           key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setQuery("");
-                            navigate(`/cms-admin/products/${p.id}/edit`);
-                          }}
-                          className="flex w-full items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
+                          className="flex items-center border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
                         >
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt=""
-                              className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
+                          {!isDeletedView && (
+                            <Checkbox
+                              checked={selectedIds.has(p.id)}
+                              onChange={() => toggleSelect(p)}
+                              ariaLabel={`Select ${p.name}`}
+                              className="shrink-0 py-2 pl-3"
                             />
-                          ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
-                              <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
-                            </div>
                           )}
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
-                            <span className="block truncate text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {p.price}</span>
-                          </span>
-                          {statusBadge(p, isNewProduct(p, settings.newArrivalDays))}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuery("");
+                              navigate(`/cms-admin/products/${p.id}/edit`);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
+                          >
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt=""
+                                className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
+                              />
+                            ) : (
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
+                                <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                              </div>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
+                              <span className="block truncate text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {p.price}</span>
+                            </span>
+                          </button>
+                        </div>
                       );
                     })
                   ) : (
@@ -474,10 +484,7 @@ export default function ProductsPage() {
               {isDeletedView ? (
                 <option value="restore">Restore</option>
               ) : (
-                <>
-                  <option value="status">Change status</option>
-                  {isSuperAdmin && <option value="delete">Delete</option>}
-                </>
+                <option value="status">Change status</option>
               )}
             </Select>
             {!isDeletedView && bulkAction === "status" && (
@@ -486,7 +493,14 @@ export default function ProductsPage() {
                 <option value="draft">Draft</option>
               </Select>
             )}
-            <Button variant="secondary" size="small" disabled={!bulkAction || (bulkAction === "delete" && confirmBulkDelete)} onClick={handleBulkAction}>Apply</Button>
+            <Button variant="secondary" size="small" disabled={!bulkAction} onClick={handleBulkAction}>Apply</Button>
+            {!isDeletedView && (
+              <Button variant="danger" size="small" onClick={() => setConfirmBulkDelete(true)}>
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete selected
+              </Button>
+            )}
+            <Button variant="ghost" size="small" onClick={() => { clearSelection(); setBulkAction(null); }}>Clear</Button>
           </div>
         )}
 
@@ -524,6 +538,7 @@ export default function ProductsPage() {
                 const handleRestore = async () => {
                   try {
                     await restoreProduct(p.id);
+                    deselectIds([p.id]);
                     showToast("Product restored.");
                     reload();
                   } catch (err) {
@@ -532,7 +547,7 @@ export default function ProductsPage() {
                 };
                 return (
                   <tr key={p.id} className={`border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)] ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}>
-                    <td className="w-10 px-3 py-3"><Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p.id)} /></td>
+                    <td className="w-10 px-3 py-3"><Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} /></td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-3">
                         <img src={p.colors[0]?.images[0]} alt="" className="h-10 w-10 shrink-0 rounded object-cover bg-[var(--bg-subtle)]" />
@@ -620,6 +635,7 @@ export default function ProductsPage() {
             const handleRestore = async () => {
               try {
                 await restoreProduct(p.id);
+                deselectIds([p.id]);
                 showToast("Product restored.");
                 reload();
               } catch (err) {
@@ -632,7 +648,7 @@ export default function ProductsPage() {
                 className={`flex flex-col gap-2.5 p-4 transition-colors ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}
               >
                 <div className="flex items-start gap-3">
-                  <Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p.id)} className="mt-0.5" />
+                  <Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} className="mt-0.5" />
                   {thumb ? (
                     <img src={thumb} alt="" className="h-14 w-14 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]" />
                   ) : (
@@ -740,6 +756,7 @@ export default function ProductsPage() {
           setDeleteTarget(null);
           try {
             await deleteProduct(id);
+            deselectIds([id]);
             showToast("Product moved to Recently Deleted.");
             reload();
           } catch (err) {
@@ -765,11 +782,11 @@ export default function ProductsPage() {
         open={confirmBulkDelete}
         onClose={() => setConfirmBulkDelete(false)}
         onConfirm={async () => {
-          const ids = Array.from(selectedIds);
+          const ids = Array.from(selectedProducts.keys());
           setConfirmBulkDelete(false);
           try {
             await bulkDeleteProducts(ids);
-            setSelectedIds(new Set());
+            clearSelection();
             setBulkAction(null);
             showToast(`${ids.length} product(s) moved to Recently Deleted.`);
             reload();

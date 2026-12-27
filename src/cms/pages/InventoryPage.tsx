@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, Loader2, Search, Boxes } from "lucide-react";
 import { api } from "../lib/api";
 import type { StockMovement } from "../lib/api";
 import { useInventoryStats, useStockMovementsPaged } from "../lib/queries";
+import { usePersistentState } from "../lib/persistedState";
 import { openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
 import { useCms } from "../store/cmsContext";
 import { Badge, Button, Container, Header, Input, MobileList, Select, StatCard } from "../components/ui";
@@ -57,10 +58,10 @@ export default function InventoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [page, setPage] = useState(1);
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState("all");
+  const [page, setPage] = usePersistentState("inventory:page", 1);
+  const [query, setQuery] = usePersistentState("inventory:query", "");
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const [kindFilter, setKindFilter] = usePersistentState("inventory:kind", "all");
   const [exportOpen, setExportOpen] = useState(false);
   const [includeStock, setIncludeStock] = useState(true);
 
@@ -100,14 +101,18 @@ export default function InventoryPage() {
     }
   };
 
+  const prevDebouncedQueryRef = useRef(debouncedQuery);
+
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [query]);
 
   useEffect(() => {
+    if (prevDebouncedQueryRef.current === debouncedQuery) return;
+    prevDebouncedQueryRef.current = debouncedQuery;
     setPage(1);
-  }, [debouncedQuery, kindFilter]);
+  }, [debouncedQuery, setPage]);
 
   const statsQuery = useInventoryStats();
   const stats = useMemo(() => statsQuery.data ?? null, [statsQuery.data]);
@@ -213,7 +218,13 @@ export default function InventoryPage() {
             />
           </div>
           <div className="w-full shrink-0 lg:w-44">
-            <Select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
+            <Select
+              value={kindFilter}
+              onChange={(e) => {
+                setKindFilter(e.target.value);
+                setPage(1);
+              }}
+            >
               <option value="all">All types</option>
               <option value="sale">Sale</option>
               <option value="return">Return</option>

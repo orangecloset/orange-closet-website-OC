@@ -121,12 +121,14 @@ export function Checkbox({
   onChange,
   disabled,
   label,
+  ariaLabel,
   className,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   label?: string;
+  ariaLabel?: string;
   className?: string;
 }) {
   return (
@@ -142,6 +144,7 @@ export function Checkbox({
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         disabled={disabled}
+        aria-label={ariaLabel}
         className="h-4 w-4 rounded border-[var(--border-base)] bg-[var(--bg-field)] text-[var(--bg-interactive)] accent-[var(--bg-interactive)]"
       />
       {label}
@@ -342,12 +345,14 @@ export function Header({
 export function Label({
   children,
   htmlFor,
+  className,
 }: {
   children: ReactNode;
   htmlFor?: string;
+  className?: string;
 }) {
   return (
-    <label htmlFor={htmlFor} className="text-sm font-medium text-[var(--fg-base)]">
+    <label htmlFor={htmlFor} className={cn("text-sm font-medium text-[var(--fg-base)]", className)}>
       {children}
     </label>
   );
@@ -812,7 +817,7 @@ export function ConfirmDialog({
         {children}
         {confirmKeyword && (
           <div className="flex flex-col gap-2">
-            <Label htmlFor="confirm-keyword-input">
+            <Label htmlFor="confirm-keyword-input" className="text-[var(--tag-red-text)]">
               Type <span className="font-semibold">{confirmKeyword}</span> to confirm
             </Label>
             <Input
@@ -821,6 +826,7 @@ export function ConfirmDialog({
               onChange={(e) => setKeyword(e.target.value)}
               placeholder={confirmKeyword}
               autoComplete="off"
+              className="border border-[var(--tag-red-border)] text-[var(--tag-red-text)] placeholder:text-[var(--tag-red-text)]/50"
             />
           </div>
         )}
