@@ -3,8 +3,9 @@ import { Plus, Pencil, Trash2 } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import { api } from "../lib/api";
-import type { ProductTypeInfo, TypeCategory } from "../../data/store-types";
-import { Button, ConfirmDialog, Container, Header, MobileList } from "../components/ui";
+import { invalidateProducts } from "../lib/queries";
+import { UNCATEGORIZED_CATEGORY, type ProductTypeInfo, type TypeCategory } from "../../data/store-types";
+import { Button, Container, Header, Input, Label, Modal, MobileList, Select } from "../components/ui";
 import { DndContainer, SortableItems, DragHandle } from "../components/SortableList";
 import { arrayMove } from "@dnd-kit/sortable";
 import { TypeFormModal } from "../components/TypeFormModal";
@@ -18,6 +19,12 @@ export default function TypesPage() {
   const { types, addType, updateType, reorderTypes, deleteType, flushSaves } = useCms();
   const { showToast } = useToast();
   const [deleteProductCount, setDeleteProductCount] = useState(0);
+  const [deleteCountLoading, setDeleteCountLoading] = useState(false);
+  const [deleteCountError, setDeleteCountError] = useState(false);
+  const [deleteDestinationType, setDeleteDestinationType] = useState("");
+  const [deleteDestinationCategory, setDeleteDestinationCategory] = useState<string>(UNCATEGORIZED_CATEGORY.slug);
+  const [deleteKeyword, setDeleteKeyword] = useState("");
+  const [deletingType, setDeletingType] = useState(false);
   const [editing, setEditing] = useState<ProductTypeInfo | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -31,6 +38,12 @@ export default function TypesPage() {
   const [subForm, setSubForm] = useState<SubCategoryForm>(emptySubCategory);
   const [editingSubIndex, setEditingSubIndex] = useState<number | null>(null);
   const [subDeleteIndex, setSubDeleteIndex] = useState<number | null>(null);
+  const [subDeleteProductCount, setSubDeleteProductCount] = useState(0);
+  const [subDeleteCountLoading, setSubDeleteCountLoading] = useState(false);
+  const [subDeleteCountError, setSubDeleteCountError] = useState(false);
+  const [subDeleteDestination, setSubDeleteDestination] = useState<string>(UNCATEGORIZED_CATEGORY.slug);
+  const [subDeleteKeyword, setSubDeleteKeyword] = useState("");
+  const [deletingSubCategory, setDeletingSubCategory] = useState(false);
 
   const openCreate = () => {
     setEditing(null);
@@ -98,17 +111,25 @@ export default function TypesPage() {
     }
   };
 
-  const removeSubCategory = async (index: number) => {
+  const removeSubCategory = async (index: number, reassignedCount: number) => {
     if (!subCategoryTarget) return;
+    const previous = subCategoryTarget;
     const categories = subCategoryTarget.categories.filter((_, i) => i !== index);
     updateType(subCategoryTarget.slug, { categories });
     setSubCategoryTarget({ ...subCategoryTarget, categories });
-    setSubDeleteIndex(null);
     try {
       await flushSaves();
-      showToast("Sub-category deleted.");
+      showToast(
+        reassignedCount > 0
+          ? `${reassignedCount} product(s) reassigned. Sub-category deleted.`
+          : "Sub-category deleted."
+      );
+      setSubDeleteIndex(null);
     } catch {
-      showToast("Deleted locally — couldn't reach the server. Click Save to retry.");
+      updateType(previous.slug, { categories: previous.categories });
+      setSubCategoryTarget(previous);
+      setSubDeleteIndex(null);
+      showToast("Products were reassigned, but the sub-category couldn't be saved. It was restored; please try again.", false, "error");
     }
   };
 
@@ -177,21 +198,172 @@ export default function TypesPage() {
   useEffect(() => {
     if (!deleteTarget) return;
     let cancelled = false;
-    api
-      .listProductsPaged({ page: 1, limit: 1, type: deleteTarget })
-      .then((res) => !cancelled && setDeleteProductCount(res.totalItems))
-      .catch(() => !cancelled && setDeleteProductCount(0));
+    setDeleteCountLoading(true);
+    setDeleteCountError(false);
+    Promise.all([
+      api.listProductsPaged({ page: 1, limit: 1, type: deleteTarget }),
+      api.listProductsPaged({ page: 1, limit: 1, type: deleteTarget, status: "deleted" }),
+    ])
+      .then(([active, deleted]) => {
+        if (!cancelled) setDeleteProductCount(active.totalItems + deleted.totalItems);
+      })
+      .catch(() => {
+        if (!cancelled) setDeleteCountError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setDeleteCountLoading(false);
+      });
     return () => {
       cancelled = true;
     };
   }, [deleteTarget]);
 
+  useEffect(() => {
+    if (subDeleteIndex === null || !subCategoryTarget) return;
+    const category = subCategoryTarget.categories[subDeleteIndex];
+    if (!category) return;
+    let cancelled = false;
+    setSubDeleteCountLoading(true);
+    setSubDeleteCountError(false);
+    Promise.all([
+      api.listProductsPaged({
+        page: 1,
+        limit: 1,
+        type: subCategoryTarget.slug,
+        category: category.slug,
+      }),
+      api.listProductsPaged({
+        page: 1,
+        limit: 1,
+        type: subCategoryTarget.slug,
+        category: category.slug,
+        status: "deleted",
+      }),
+    ])
+      .then(([active, deleted]) => {
+        if (!cancelled) setSubDeleteProductCount(active.totalItems + deleted.totalItems);
+      })
+      .catch(() => {
+        if (!cancelled) setSubDeleteCountError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setSubDeleteCountLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subDeleteIndex, subCategoryTarget]);
+
+  const openDeleteType = (slug: string) => {
+    setDeleteTarget(slug);
+    setDeleteProductCount(0);
+    setDeleteCountError(false);
+    setDeleteDestinationType(types.find((type) => type.slug !== slug)?.slug ?? "");
+    setDeleteDestinationCategory(UNCATEGORIZED_CATEGORY.slug);
+    setDeleteKeyword("");
+  };
+
+  const openSubCategoryDelete = (index: number) => {
+    setSubDeleteIndex(index);
+    setSubDeleteProductCount(0);
+    setSubDeleteCountError(false);
+    setSubDeleteDestination(UNCATEGORIZED_CATEGORY.slug);
+    setSubDeleteKeyword("");
+  };
+
+  const deleteCategory = async () => {
+    if (!deleteTarget || deletingType) return;
+    const source = types.find((type) => type.slug === deleteTarget);
+    if (!source || deleteCountLoading || deleteCountError) return;
+    if (deleteKeyword !== source.label) return;
+
+    const destination = types.find((type) => type.slug === deleteDestinationType);
+    if (deleteProductCount > 0 && !destination) return;
+    const destinationCategory =
+      deleteDestinationCategory === UNCATEGORIZED_CATEGORY.slug
+        ? UNCATEGORIZED_CATEGORY
+        : destination?.categories.find((category) => category.slug === deleteDestinationCategory);
+    if (deleteProductCount > 0 && (!destination || !destinationCategory)) return;
+
+    setDeletingType(true);
+    let reassignmentCompleted = false;
+    try {
+      let reassignedCount = 0;
+      if (deleteProductCount > 0 && destination && destinationCategory) {
+        const result = await api.reassignProductsByCategory({
+          sourceType: source.slug,
+          targetType: destination.slug,
+          targetCategory: destinationCategory.slug,
+          targetCategoryLabel: destinationCategory.label,
+        });
+        reassignedCount = result.updatedCount;
+        reassignmentCompleted = true;
+      }
+      await deleteType(source.slug);
+      showToast(
+        reassignedCount > 0
+          ? `${reassignedCount} product(s) reassigned. Category deleted.`
+          : "Category deleted."
+      );
+      setDeleteTarget(null);
+    } catch {
+      showToast(
+        reassignmentCompleted
+          ? "Products were reassigned, but the category couldn't be deleted. Please try again."
+          : "Couldn't reassign products or delete the category. Please try again.",
+        false,
+        "error"
+      );
+    } finally {
+      setDeletingType(false);
+    }
+  };
+
+  const deleteSubCategory = async () => {
+    if (subDeleteIndex === null || !subCategoryTarget || deletingSubCategory) return;
+    const source = subCategoryTarget.categories[subDeleteIndex];
+    if (!source || subDeleteCountLoading || subDeleteCountError) return;
+    if (subDeleteKeyword !== source.label) return;
+
+    const destination =
+      subDeleteDestination === UNCATEGORIZED_CATEGORY.slug
+        ? UNCATEGORIZED_CATEGORY
+        : subCategoryTarget.categories.find(
+            (category, index) => index !== subDeleteIndex && category.slug === subDeleteDestination
+          );
+    if (subDeleteProductCount > 0 && !destination) return;
+
+    setDeletingSubCategory(true);
+    try {
+      let reassignedCount = 0;
+      if (subDeleteProductCount > 0 && destination) {
+        const result = await api.reassignProductsByCategory({
+          sourceType: subCategoryTarget.slug,
+          sourceCategory: source.slug,
+          targetType: subCategoryTarget.slug,
+          targetCategory: destination.slug,
+          targetCategoryLabel: destination.label,
+        });
+        reassignedCount = result.updatedCount;
+        invalidateProducts();
+      }
+      await removeSubCategory(subDeleteIndex, reassignedCount);
+    } catch {
+      showToast("Couldn't reassign products. The sub-category was not deleted.", false, "error");
+    } finally {
+      setDeletingSubCategory(false);
+    }
+  };
+
+  const destinationType = types.find((type) => type.slug === deleteDestinationType);
+
   const subSlugConflict = useMemo(() => {
     if (!subCategoryTarget) return false;
     const slug = subForm.slug.trim() || slugify(subForm.label);
     if (!slug) return false;
-    return subCategoryTarget.categories.some(
-      (c, i) => c.slug === slug && i !== editingSubIndex
+    return (
+      slug === UNCATEGORIZED_CATEGORY.slug ||
+      subCategoryTarget.categories.some((c, i) => c.slug === slug && i !== editingSubIndex)
     );
   }, [subCategoryTarget, subForm, editingSubIndex]);
 
@@ -298,7 +470,7 @@ export default function TypesPage() {
                       <Button
                         variant="ghost"
                         size="small"
-                        onClick={() => setDeleteTarget(t.slug)}
+                        onClick={() => openDeleteType(t.slug)}
                         title="Delete"
                         aria-label="Delete category"
                       >
@@ -367,7 +539,7 @@ export default function TypesPage() {
                     <Button
                       variant="ghost"
                       size="small"
-                      onClick={() => setDeleteTarget(t.slug)}
+                      onClick={() => openDeleteType(t.slug)}
                       title="Delete"
                       aria-label="Delete category"
                     >
@@ -413,48 +585,207 @@ export default function TypesPage() {
         onUploadBusyChange={setUploadingSub}
         onSubmit={handleSubCategorySubmit}
         onEditSubCategory={openEditSubCategory}
-        onSetSubDeleteIndex={setSubDeleteIndex}
+        onSetSubDeleteIndex={openSubCategoryDelete}
         onClearEdit={clearSubEdit}
         onReorder={handleSubCategoryReorder}
       />
 
-      <ConfirmDialog
+      <Modal
         open={deleteTarget !== null}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={async () => {
-          if (deleteTarget) {
-            await deleteType(deleteTarget);
-            showToast("Category deleted.");
-          }
+        onClose={() => {
+          if (!deletingType) setDeleteTarget(null);
         }}
         title="Delete category"
         description={
           deleteTarget
-            ? `${
-                deleteProductCount > 0
-                  ? `${deleteProductCount} product(s) in this category will also be moved to Recently Deleted and permanently removed after 30 days. `
-                  : ""
-              }This removes the category from the CMS. This cannot be undone.`
-            : "This removes the category from the CMS. This cannot be undone."
+            ? "Products will stay active. Reassign them before removing this category."
+            : undefined
         }
-        confirmLabel="Delete"
-        confirmKeyword={types.find((t) => t.slug === deleteTarget)?.label ?? undefined}
-      />
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deletingType}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="small"
+              onClick={() => void deleteCategory()}
+              disabled={
+                deletingType ||
+                deleteCountLoading ||
+                deleteCountError ||
+                deleteKeyword !== types.find((type) => type.slug === deleteTarget)?.label ||
+                (deleteProductCount > 0 &&
+                  (!destinationType ||
+                    !destinationType.categories.some((category) => category.slug === deleteDestinationCategory) &&
+                    deleteDestinationCategory !== UNCATEGORIZED_CATEGORY.slug))
+              }
+            >
+              {deletingType ? "Reassigning…" : "Reassign and delete"}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {deleteCountLoading ? (
+            <p className="text-sm text-[var(--fg-muted)]">Checking product assignments…</p>
+          ) : deleteCountError ? (
+            <p className="text-sm text-[var(--tag-red-text)]">
+              Couldn’t check the products in this category. Close and reopen this dialog to try again.
+            </p>
+          ) : deleteProductCount > 0 ? (
+            <>
+              <p className="text-sm text-[var(--fg-muted)]">
+                {deleteProductCount} product(s), including Recently Deleted products, will be reassigned and kept.
+              </p>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="delete-category-destination">Move products to</Label>
+                <Select
+                  id="delete-category-destination"
+                  value={deleteDestinationType}
+                  onChange={(event) => {
+                    setDeleteDestinationType(event.target.value);
+                    setDeleteDestinationCategory(UNCATEGORIZED_CATEGORY.slug);
+                  }}
+                >
+                  <option value="">Select a category</option>
+                  {types
+                    .filter((type) => type.slug !== deleteTarget)
+                    .map((type) => <option key={type.slug} value={type.slug}>{type.label}</option>)}
+                </Select>
+              </div>
+              {destinationType && (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="delete-category-subdestination">Move into sub-category</Label>
+                  <Select
+                    id="delete-category-subdestination"
+                    value={deleteDestinationCategory}
+                    onChange={(event) => setDeleteDestinationCategory(event.target.value)}
+                  >
+                    <option value={UNCATEGORIZED_CATEGORY.slug}>{UNCATEGORIZED_CATEGORY.label}</option>
+                    {destinationType.categories
+                      .filter((category) => category.slug !== UNCATEGORIZED_CATEGORY.slug)
+                      .map((category) => (
+                      <option key={category.slug} value={category.slug}>{category.label}</option>
+                      ))}
+                  </Select>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-[var(--fg-muted)]">No products use this category.</p>
+          )}
+          {deleteTarget && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="delete-category-keyword">
+                Type “{types.find((type) => type.slug === deleteTarget)?.label}” to confirm
+              </Label>
+              <Input
+                id="delete-category-keyword"
+                value={deleteKeyword}
+                onChange={(event) => setDeleteKeyword(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+          )}
+        </div>
+      </Modal>
 
-      <ConfirmDialog
+      <Modal
         open={subDeleteIndex !== null}
-        onClose={() => setSubDeleteIndex(null)}
-        onConfirm={() => {
-          if (subDeleteIndex !== null) removeSubCategory(subDeleteIndex);
+        onClose={() => {
+          if (!deletingSubCategory) setSubDeleteIndex(null);
         }}
         title="Delete sub-category"
         description={
           subDeleteIndex !== null && subCategoryTarget
-            ? `Remove "${subCategoryTarget.categories[subDeleteIndex]?.label ?? "this sub-category"}" from ${subCategoryTarget.label}? This cannot be undone.`
-            : "This removes the sub-category. This cannot be undone."
+            ? "Products will stay in this category. Reassign them before removing the sub-category."
+            : undefined
         }
-        confirmLabel="Delete"
-      />
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setSubDeleteIndex(null)}
+              disabled={deletingSubCategory}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="small"
+              onClick={() => void deleteSubCategory()}
+              disabled={
+                deletingSubCategory ||
+                subDeleteCountLoading ||
+                subDeleteCountError ||
+                subDeleteIndex === null ||
+                subDeleteKeyword !== subCategoryTarget?.categories[subDeleteIndex]?.label ||
+                (subDeleteProductCount > 0 &&
+                  subDeleteDestination !== UNCATEGORIZED_CATEGORY.slug &&
+                  !subCategoryTarget?.categories.some(
+                    (category, index) =>
+                      index !== subDeleteIndex && category.slug === subDeleteDestination
+                  ))
+              }
+            >
+              {deletingSubCategory ? "Reassigning…" : "Reassign and delete"}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {subDeleteCountLoading ? (
+            <p className="text-sm text-[var(--fg-muted)]">Checking product assignments…</p>
+          ) : subDeleteCountError ? (
+            <p className="text-sm text-[var(--tag-red-text)]">
+              Couldn’t check the products in this sub-category. Close and reopen this dialog to try again.
+            </p>
+          ) : subDeleteProductCount > 0 ? (
+            <>
+              <p className="text-sm text-[var(--fg-muted)]">
+                {subDeleteProductCount} product(s), including Recently Deleted products, will be reassigned and kept.
+              </p>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="delete-subcategory-destination">Move products to</Label>
+                <Select
+                  id="delete-subcategory-destination"
+                  value={subDeleteDestination}
+                  onChange={(event) => setSubDeleteDestination(event.target.value)}
+                >
+                  <option value={UNCATEGORIZED_CATEGORY.slug}>{UNCATEGORIZED_CATEGORY.label}</option>
+                  {subCategoryTarget?.categories.map((category, index) =>
+                    index !== subDeleteIndex && category.slug !== UNCATEGORIZED_CATEGORY.slug
+                      ? <option key={category.slug} value={category.slug}>{category.label}</option>
+                      : null
+                  )}
+                </Select>
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-[var(--fg-muted)]">No products use this sub-category.</p>
+          )}
+          {subDeleteIndex !== null && subCategoryTarget && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="delete-subcategory-keyword">
+                Type “{subCategoryTarget.categories[subDeleteIndex]?.label}” to confirm
+              </Label>
+              <Input
+                id="delete-subcategory-keyword"
+                value={subDeleteKeyword}
+                onChange={(event) => setSubDeleteKeyword(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

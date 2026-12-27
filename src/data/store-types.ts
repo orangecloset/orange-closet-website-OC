@@ -113,6 +113,11 @@ export type TypeCategory = {
   heroImage?: string;
 };
 
+export const UNCATEGORIZED_CATEGORY = {
+  label: "Uncategorized",
+  slug: "uncategorized",
+} as const;
+
 export type ProductTypeInfo = {
   slug: string;
   label: string;

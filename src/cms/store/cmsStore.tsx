@@ -593,12 +593,9 @@ export function CmsProvider({ children }: { children: ReactNode }) {
   const deleteType = useCallback(
     async (slug: string) => {
       const next = types.filter((t) => t.slug !== slug);
+      await api.saveSetting(TYPES_KEY, next);
       latestValuesRef.current[TYPES_KEY] = next;
       setTypes(next);
-      await api
-        .saveSetting(TYPES_KEY, next);
-      await api
-        .deleteProductsByType(slug);
       invalidateProducts();
       invalidateInventory();
     },

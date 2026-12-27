@@ -13,7 +13,7 @@ import {
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import { apiErrorMessage } from "../lib/api";
-import type { CmsProduct, ProductStatus } from "../../data/store-types";
+import { UNCATEGORIZED_CATEGORY, type CmsProduct, type ProductStatus } from "../../data/store-types";
 import { colorSwatchCss } from "../../data/products";
 import { Button, Container, Header, Input, Label, Select, Switch, Tabs } from "./ui";
 import { UploadButton } from "./UploadButton";
@@ -594,7 +594,9 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
     e.preventDefault();
     if (uploadTaskCount > 0) return;
     if (!validate()) return;
-    const categoryLabel = categories.find((c) => c.slug === category)?.label ?? category ?? "";
+    const categoryLabel =
+      categories.find((c) => c.slug === category)?.label ??
+      (category === UNCATEGORIZED_CATEGORY.slug ? UNCATEGORIZED_CATEGORY.label : category);
 
     const hasAny = colors.some((c) => c.name.trim() || c.hexes.some((h) => h.trim()) || c.images.some((img) => img.trim()));
     const variants = hasAny
@@ -754,6 +756,9 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                 <Label htmlFor="category">Category *</Label>
                 <Select id="category" value={category} onChange={(e) => { setCategory(e.target.value); if (errors.category) setErrors((p) => { const n = { ...p }; delete n.category; return n; }); }}>
                   <option value="">Select a category</option>
+                  {!categories.some((c) => c.slug === UNCATEGORIZED_CATEGORY.slug) && (
+                    <option value={UNCATEGORIZED_CATEGORY.slug}>{UNCATEGORIZED_CATEGORY.label}</option>
+                  )}
                   {categories.map((c) => (<option key={c.slug} value={c.slug}>{c.label}</option>))}
                 </Select>
                 {errors.category && <p className="text-xs text-[var(--tag-red-text)]">{errors.category}</p>}

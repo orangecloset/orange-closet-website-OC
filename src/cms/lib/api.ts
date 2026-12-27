@@ -189,9 +189,16 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  deleteProductsByType: (type: string) =>
-    request<{ ok: true; deletedIds: string[] }>(`/api/products?type=${encodeURIComponent(type)}`, {
-      method: "DELETE",
+  reassignProductsByCategory: (input: {
+    sourceType: string;
+    sourceCategory?: string;
+    targetType: string;
+    targetCategory: string;
+    targetCategoryLabel: string;
+  }) =>
+    request<{ ok: true; updatedCount: number }>("/api/products/reassign-category", {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 
   listProductsPaged: (params: {

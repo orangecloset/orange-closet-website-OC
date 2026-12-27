@@ -86,6 +86,60 @@ app.patch("/rename-sub-category", async (c) => {
   return c.json({ ok: true, updatedCount: updated.length });
 });
 
+app.post("/reassign-category", async (c) => {
+  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req.json<{
+    sourceType?: unknown;
+    sourceCategory?: unknown;
+    targetType?: unknown;
+    targetCategory?: unknown;
+    targetCategoryLabel?: unknown;
+  }>().catch(() => null);
+  const sourceType = typeof body?.sourceType === "string" ? body.sourceType.trim() : "";
+  const hasSourceCategory = body?.sourceCategory !== undefined;
+  const sourceCategory =
+    typeof body?.sourceCategory === "string" ? body.sourceCategory.trim() : undefined;
+  const targetType = typeof body?.targetType === "string" ? body.targetType.trim() : "";
+  const targetCategory =
+    typeof body?.targetCategory === "string" ? body.targetCategory.trim() : "";
+  const targetCategoryLabel =
+    typeof body?.targetCategoryLabel === "string" ? body.targetCategoryLabel.trim() : "";
+  if (
+    !sourceType ||
+    !targetType ||
+    !targetCategory ||
+    !targetCategoryLabel ||
+    sourceType.length > 128 ||
+    targetType.length > 128 ||
+    targetCategory.length > 128 ||
+    targetCategoryLabel.length > 256 ||
+    (hasSourceCategory && sourceCategory === undefined) ||
+    (sourceCategory !== undefined && (!sourceCategory || sourceCategory.length > 128))
+  ) {
+    return c.json({ error: "Invalid category reassignment." }, 400);
+  }
+
+  const db = getDb(c.env);
+  const filters = sourceCategory === undefined
+    ? [eq(schema.products.type, sourceType)]
+    : [eq(schema.products.type, sourceType), eq(schema.products.category, sourceCategory)];
+  const updated = await db
+    .update(schema.products)
+    .set({
+      type: targetType,
+      category: targetCategory,
+      categoryLabel: targetCategoryLabel,
+      updatedAt: new Date(),
+    })
+    .where(and(...filters))
+    .returning({ id: schema.products.id });
+
+  return c.json({ ok: true, updatedCount: updated.length });
+});
+
 app.get("/", async (c) => {
   const catalogToken = c.req.header("x-catalog-token");
   if (!(await getCatalogAccess(c.env, c.req.header("authorization"), catalogToken))) {
@@ -471,50 +525,6 @@ app.post("/bulk-restore", async (c) => {
   await db.batch([updateQuery, insertQuery]);
 
   return c.json({ ok: true, restoredCount: targetIds.length, restoredIds: targetIds });
-});
-
-app.delete("/", async (c) => {
-  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
-  if (!authUser) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-  const type = typeof c.req.query("type") === "string" ? c.req.query("type")! : "";
-  if (!type) return c.json({ error: "Missing type" }, 400);
-
-  const db = getDb(c.env);
-  const rows = await db
-    .select({ id: schema.products.id, name: schema.products.name, colors: schema.products.colors })
-    .from(schema.products)
-    .where(and(eq(schema.products.type, type), isNull(schema.products.deletedAt)));
-
-  if (rows.length === 0) {
-    return c.json({ ok: true, deletedIds: [] });
-  }
-
-  const changedBy = await resolveChangedBy(c.env, authUser.id);
-  const movements = rows.flatMap((row) =>
-    buildProductLifecycleMovements({
-      productId: row.id,
-      productName: row.name,
-      colors: row.colors,
-      kind: "delete",
-      reason: `Deleted category (${type})`,
-      changedBy,
-    })
-  );
-
-  const now = new Date();
-  const targetIds = rows.map((r) => r.id);
-  const updateQuery = db
-    .update(schema.products)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(and(inArray(schema.products.id, targetIds), isNull(schema.products.deletedAt)));
-  const insertQuery = db
-    .insert(schema.stockMovements)
-    .values(toMovementValues(movements));
-
-  await db.batch([updateQuery, insertQuery]);
-  return c.json({ ok: true, deletedIds: targetIds });
 });
 
 // /api/products/:id

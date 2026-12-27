@@ -6,7 +6,7 @@ import { useCms } from "../store/cmsContext";
 import { apiErrorMessage } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
 import { usePersistentState } from "../lib/persistedState";
-import { isNewProduct, type CmsProduct, type ProductStatus } from "../../data/store-types";
+import { isNewProduct, UNCATEGORIZED_CATEGORY, type CmsProduct, type ProductStatus } from "../../data/store-types";
 import { ActionMenu, Badge, Button, Checkbox, ConfirmDialog, Container, Header, Input, Label, MobileList, Select, Tabs } from "../components/ui";
 import { StockAdjustModal } from "../components/StockAdjustModal";
 import { formatDate } from "../lib/utils";
@@ -136,7 +136,13 @@ export default function ProductsPage() {
   }, [filtersOpen, setFiltersOpen]);
 
   const categoryOptions = useMemo(
-    () => (typeFilter === "all" ? [] : types.find((t) => t.slug === typeFilter)?.categories ?? []),
+    () => {
+      if (typeFilter === "all") return [];
+      const categories = types.find((t) => t.slug === typeFilter)?.categories ?? [];
+      return categories.some((category) => category.slug === UNCATEGORIZED_CATEGORY.slug)
+        ? categories
+        : [...categories, UNCATEGORIZED_CATEGORY];
+    },
     [types, typeFilter]
   );
 
@@ -249,7 +255,9 @@ export default function ProductsPage() {
   const handleBulkAction = async () => {
     if (!bulkAction) return;
     const ids = Array.from(selectedProducts.keys());
-    if (bulkAction === "restore") {
+    if (bulkAction === "delete") {
+      setConfirmBulkDelete(true);
+    } else if (bulkAction === "restore") {
       try {
         await bulkRestoreProducts(ids);
         showToast(`Restored ${ids.length} product(s).`);
@@ -484,7 +492,10 @@ export default function ProductsPage() {
               {isDeletedView ? (
                 <option value="restore">Restore</option>
               ) : (
-                <option value="status">Change status</option>
+                <>
+                  <option value="status">Change status</option>
+                  <option value="delete">Delete selected</option>
+                </>
               )}
             </Select>
             {!isDeletedView && bulkAction === "status" && (
@@ -494,12 +505,6 @@ export default function ProductsPage() {
               </Select>
             )}
             <Button variant="secondary" size="small" disabled={!bulkAction} onClick={handleBulkAction}>Apply</Button>
-            {!isDeletedView && (
-              <Button variant="danger" size="small" onClick={() => setConfirmBulkDelete(true)}>
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete selected
-              </Button>
-            )}
             <Button variant="ghost" size="small" onClick={() => { clearSelection(); setBulkAction(null); }}>Clear</Button>
           </div>
         )}
