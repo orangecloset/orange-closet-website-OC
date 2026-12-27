@@ -94,19 +94,25 @@ export default function BagPage() {
       setLastRef(ref);
 
       const lines = validItems.map((entry, index) => {
-        const { product, color, item, quantity } = entry;
+        const { product, color, quantity } = entry;
         if (!product || !color) return "";
-        const variant = [color.name, item.size].filter(Boolean).join(" / ");
+        const name = color.name
+          ? `${product.name} - ${color.name}`
+          : product.name;
         return [
-          `${index + 1}. ${product.name} — ${variant} ×${quantity} — ${product.price}`,
-          `   ${productUrl(product.id)}`,
+          `${index + 1}. ${name}`,
+          `Price: ${product.price}`,
+          `Quantity: ${quantity}`,
+          `Link: ${productUrl(product.id)}`,
         ].join("\n");
       });
       const message = [
         "Hi! I'd like to inquire about these items:",
+        "",
         `Ref: ${ref}`,
+        "",
         ...lines.filter(Boolean),
-      ].join("\n");
+      ].join("\n\n");
 
       const url = buildMessengerUrl(messengerUrl, message);
       void copyTextToClipboard(message).then((ok) => {
