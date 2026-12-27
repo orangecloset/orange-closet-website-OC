@@ -755,7 +755,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
               <div className="flex flex-col gap-2">
                 <Label htmlFor="category">Category *</Label>
                 <Select id="category" value={category} onChange={(e) => { setCategory(e.target.value); if (errors.category) setErrors((p) => { const n = { ...p }; delete n.category; return n; }); }}>
-                  <option value="">Select a category</option>
+                  <option value="" disabled hidden>Select a category</option>
                   {!categories.some((c) => c.slug === UNCATEGORIZED_CATEGORY.slug) && (
                     <option value={UNCATEGORIZED_CATEGORY.slug}>{UNCATEGORIZED_CATEGORY.label}</option>
                   )}
