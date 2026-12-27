@@ -94,25 +94,26 @@ export default function BagPage() {
       setLastRef(ref);
 
       const lines = validItems.map((entry, index) => {
-        const { product, color, quantity } = entry;
+        const { product, color, item, quantity } = entry;
         if (!product || !color) return "";
         const name = color.name
           ? `${product.name} - ${color.name}`
           : product.name;
         return [
           `${index + 1}. ${name}`,
+          ...(item.size ? [`Size: ${item.size}`] : []),
           `Price: ${product.price}`,
           `Quantity: ${quantity}`,
           `Link: ${productUrl(product.id)}`,
         ].join("\n");
       });
-      const message = [
-        "Hi! I'd like to inquire about these items:",
-        "",
-        `Ref: ${ref}`,
-        "",
-        ...lines.filter(Boolean),
-      ].join("\n\n");
+      const message =
+        [
+          "Hi! I'd like to inquire about these items:",
+          `Ref: ${ref}`,
+        ].join("\n") +
+        "\n\n" +
+        lines.filter(Boolean).join("\n\n");
 
       const url = buildMessengerUrl(messengerUrl, message);
       void copyTextToClipboard(message).then((ok) => {
