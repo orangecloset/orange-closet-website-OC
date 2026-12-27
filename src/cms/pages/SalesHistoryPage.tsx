@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Ban, ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useCms } from "../store/cmsContext";
 import type { RecentSale } from "../../data/store-types";
@@ -171,28 +171,12 @@ export default function SalesHistoryPage() {
     }
   };
 
-  const renderSaleStatusIcon = (status: RecentSale["status"]) => {
+  const renderSaleStatusBadge = (status: RecentSale["status"]) => {
     if (status === "returned") {
-      return (
-        <span
-          title="Returned"
-          aria-label="Returned"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)]"
-        >
-          <RotateCcw className="h-4 w-4" />
-        </span>
-      );
+      return <Badge color="blue">Returned</Badge>;
     }
     if (status === "voided") {
-      return (
-        <span
-          title="Voided"
-          aria-label="Voided"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)]"
-        >
-          <Ban className="h-4 w-4" />
-        </span>
-      );
+      return <Badge color="red">Voided</Badge>;
     }
     return null;
   };
@@ -285,7 +269,7 @@ export default function SalesHistoryPage() {
                     >
                       <td className="whitespace-nowrap py-3 pl-6 pr-2 text-sm">
                         {status !== "completed" ? (
-                          renderSaleStatusIcon(status)
+                          renderSaleStatusBadge(status)
                         ) : s.receiptNo ? (
                           <Badge color="grey">{s.receiptNo}</Badge>
                         ) : (
@@ -403,7 +387,7 @@ export default function SalesHistoryPage() {
                     </div>
                     <div className="flex items-center gap-1">
                       {status !== "completed" ? (
-                        renderSaleStatusIcon(status)
+                        renderSaleStatusBadge(status)
                       ) : s.receiptNo ? (
                         <Badge color="grey">{s.receiptNo}</Badge>
                       ) : null}

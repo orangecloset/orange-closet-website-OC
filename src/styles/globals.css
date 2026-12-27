@@ -20,6 +20,14 @@ src: url('/fonts/Poppins-Regular.ttf') format('truetype');
 font-display: swap;
 font-family: 'Poppins Rich';
 font-style: normal;
+font-weight: 600;
+src: url('/fonts/Poppins-SemiBold.ttf') format('truetype');
+}
+
+@font-face {
+font-display: swap;
+font-family: 'Poppins Rich';
+font-style: normal;
 font-weight: 700;
 src: url('/fonts/Poppins-Bold.ttf') format('truetype');
 }
@@ -244,20 +252,21 @@ img { -webkit-user-drag: none; user-select: none; }
 
 .rich-content {
   font-family: 'Poppins Rich', 'Poppins', sans-serif;
+  font-synthesis-weight: none;
 }
 .rich-content > * + * { margin-top: 0.5rem; }
 .rich-content p { margin: 0; }
 .rich-content h1, .rich-content h2, .rich-content h3,
 .rich-content h4, .rich-content h5, .rich-content h6 {
   font-size: inherit;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0;
 }
 .rich-content ul { list-style: disc; padding-left: 1.25rem; }
 .rich-content ol { list-style: decimal; padding-left: 1.25rem; }
 .rich-content li + li { margin-top: 0.25rem; }
 .rich-content strong,
-.rich-content b { font-weight: 700; }
+.rich-content b { font-weight: 600; }
 .rich-content em,
 .rich-content i { font-style: italic; }
 .rich-content u { text-decoration: underline; }

@@ -22,7 +22,6 @@ const MARGIN_PT = PT_PER_IN;
 const MARGIN_TOP_BOTTOM_PT = PT_PER_IN * 0.5;
 const CONTENT_WIDTH_PT = A4_WIDTH_PT - MARGIN_PT * 2;
 const CONTENT_WIDTH_PX = Math.round(CONTENT_WIDTH_PT / PX_TO_PT);
-// Printable height of one A4 page. The 2px safety stops a blank second page when printing.
 const PAGE_HEIGHT_PX = Math.floor((A4_HEIGHT_PT - MARGIN_TOP_BOTTOM_PT * 2) / PX_TO_PT) - 2;
 
 export function flexibleImageUrl(url?: string | null): string {
@@ -256,11 +255,6 @@ async function waitForImages(root: ParentNode): Promise<void> {
   );
 }
 
-/**
- * Keeps the receipt on one page. Product content is left alone if it fits.
- * Otherwise it is cut at the last word that fits and ends with "...".
- * Must run after the receipt is in the DOM and its images have loaded.
- */
 function fitReceiptToPage(receipt: HTMLElement): void {
   const main = receipt.querySelector<HTMLElement>(".main");
   const original = receipt.querySelector<HTMLElement>(".content-section");
@@ -275,13 +269,11 @@ function fitReceiptToPage(receipt: HTMLElement): void {
     const nodes: Text[] = [];
     while (walker.nextNode()) {
       const node = walker.currentNode as Text;
-      // Only body text, so we never end on a section title with nothing under it.
       if (node.parentElement?.closest(".content-desc")) nodes.push(node);
     }
     return nodes;
   };
 
-  // Every place we may cut: the end of each word.
   const cuts: { node: number; offset: number }[] = [];
   textNodes(original).forEach((text, node) => {
     for (const match of text.data.matchAll(/\S+/g)) {
@@ -297,11 +289,10 @@ function fitReceiptToPage(receipt: HTMLElement): void {
     range.setStart(text, offset);
     range.setEnd(copy, copy.childNodes.length);
     range.deleteContents();
-    text.data = `${text.data.replace(/[\s.,;:]+$/, "")}...`;
+    text.data = `${text.data.replace(/[\s.,;:]+$/, "")}......`;
     return copy;
   };
 
-  // Binary search for the longest version that fits.
   let current = original;
   const show = (next: HTMLElement) => {
     current.replaceWith(next);
@@ -326,7 +317,6 @@ function fitReceiptToPage(receipt: HTMLElement): void {
   if (best) {
     show(best);
   } else {
-    // No room for even one word: replace the block with just the dots.
     const dots = doc.createElement("div");
     dots.className = "content-desc";
     dots.textContent = "...";
@@ -337,7 +327,6 @@ function fitReceiptToPage(receipt: HTMLElement): void {
 export function printReceipt(data: ReceiptData): void {
   const html = buildReceiptHtml(data);
   const iframe = document.createElement("iframe");
-  // Needs a real page size (off screen) so the content can be measured.
   iframe.style.position = "fixed";
   iframe.style.left = "-10000px";
   iframe.style.top = "0";
@@ -399,8 +388,6 @@ async function generateReceiptPdfBlob(data: ReceiptData): Promise<Blob> {
   holder.appendChild(parsed.body.firstElementChild as HTMLElement);
   document.body.appendChild(holder);
 
-  // html2canvas draws text too low when global CSS (e.g. Tailwind) makes <img> display:block.
-  // This override applies only while capturing.
   const textFix = document.createElement("style");
   textFix.textContent = "body > div:last-child img { display: inline-block; }";
   document.head.appendChild(textFix);
