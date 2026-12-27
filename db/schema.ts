@@ -31,12 +31,14 @@ export const products = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (table) => [
     index("products_status_idx").on(table.status),
     index("products_type_idx").on(table.type),
     index("products_created_at_idx").on(table.createdAt),
     index("products_name_idx").on(table.name),
+    index("products_deleted_at_idx").on(table.deletedAt),
   ]
 );
 

@@ -19,11 +19,13 @@ import { useToast } from "../store/toastContext";
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 350;
 
-const KIND_BADGES: Record<StockMovement["kind"], { label: string; color: "green" | "blue" | "grey" }> = {
+const KIND_BADGES: Record<StockMovement["kind"], { label: string; color: "green" | "blue" | "grey" | "red" }> = {
   sale: { label: "Sale", color: "green" },
   return: { label: "Return", color: "blue" },
   edit: { label: "Adjustment", color: "blue" },
   create: { label: "Created", color: "grey" },
+  delete: { label: "Deleted", color: "red" },
+  restore: { label: "Restored", color: "green" },
 };
 
 function formatDateTime(iso: string): string {
@@ -217,6 +219,8 @@ export default function InventoryPage() {
               <option value="return">Return</option>
               <option value="edit">Adjustment</option>
               <option value="create">Created</option>
+              <option value="delete">Deleted</option>
+              <option value="restore">Restored</option>
             </Select>
           </div>
         </div>

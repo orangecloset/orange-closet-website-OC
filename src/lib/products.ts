@@ -23,6 +23,7 @@ export function rowToCmsProduct(row: ProductRow): CmsProduct {
     status: row.status as CmsProduct["status"],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    ...(row.deletedAt ? { deletedAt: row.deletedAt.toISOString() } : {}),
   };
 }
 

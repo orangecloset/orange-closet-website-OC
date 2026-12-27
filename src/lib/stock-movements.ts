@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "./db.js";
 import type { Env } from "../env.js";
 
-export type StockKind = "sale" | "edit" | "create" | "return";
+export type StockKind = "sale" | "edit" | "create" | "return" | "delete" | "restore";
 
 export type StockChange = {
   colorName: string;
@@ -219,4 +219,48 @@ export async function logStockDiff(
 
 export async function resolveChangedBy(env: Env, userId: string | null): Promise<string | null> {
   return userLabel(env, userId);
+}
+
+export function buildProductLifecycleMovements(opts: {
+  productId: string;
+  productName: string;
+  colors: unknown;
+  kind: "delete" | "restore";
+  reason?: string | null;
+  changedBy?: string | null;
+}): MovementInput[] {
+  const stockMap = flattenStock(opts.colors);
+  const rows: MovementInput[] = [];
+
+  for (const [key, stock] of stockMap) {
+    if (stock <= 0) continue;
+    const [colorName, size] = key.split("::");
+    rows.push({
+      productId: opts.productId,
+      productName: opts.productName,
+      colorName: colorName ?? "",
+      size: size ?? "",
+      prevStock: opts.kind === "delete" ? stock : 0,
+      newStock: opts.kind === "delete" ? 0 : stock,
+      kind: opts.kind,
+      reason: opts.reason ?? null,
+      changedBy: opts.changedBy ?? null,
+    });
+  }
+
+  if (rows.length === 0) {
+    rows.push({
+      productId: opts.productId,
+      productName: opts.productName,
+      colorName: "—",
+      size: "—",
+      prevStock: 0,
+      newStock: 0,
+      kind: opts.kind,
+      reason: opts.reason ?? null,
+      changedBy: opts.changedBy ?? null,
+    });
+  }
+
+  return rows;
 }

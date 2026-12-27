@@ -410,7 +410,7 @@ export default function TypesPage() {
           deleteTarget
             ? `${
                 deleteProductCount > 0
-                  ? `${deleteProductCount} product(s) in this category will also be permanently deleted. `
+                  ? `${deleteProductCount} product(s) in this category will also be moved to Recently Deleted and permanently removed after 30 days. `
                   : ""
               }This removes the category from the CMS. This cannot be undone.`
             : "This removes the category from the CMS. This cannot be undone."

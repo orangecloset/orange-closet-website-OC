@@ -461,20 +461,36 @@ export function CmsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const bulkDeleteProducts = useCallback(async (ids: string[]) => {
-    await Promise.all(
-      ids.map((id) =>
-        api.deleteProduct(id).then(
-          () => {
-            invalidateProducts();
-            invalidateInventory();
-          },
-          (err) => {
-            console.error("[cms] failed to delete product", err);
-            throw err;
-          }
-        )
-      )
-    );
+    try {
+      await api.bulkDeleteProducts(ids);
+      invalidateProducts();
+      invalidateInventory();
+    } catch (err) {
+      console.error("[cms] failed to bulk delete products", err);
+      throw err;
+    }
+  }, []);
+
+  const restoreProduct = useCallback(async (id: string) => {
+    try {
+      await api.restoreProduct(id);
+      invalidateProducts();
+      invalidateInventory();
+    } catch (err) {
+      console.error("[cms] failed to restore product", err);
+      throw err;
+    }
+  }, []);
+
+  const bulkRestoreProducts = useCallback(async (ids: string[]) => {
+    try {
+      await api.bulkRestoreProducts(ids);
+      invalidateProducts();
+      invalidateInventory();
+    } catch (err) {
+      console.error("[cms] failed to bulk restore products", err);
+      throw err;
+    }
   }, []);
 
   const recordSale = useCallback(async (sale: SaleInput): Promise<RecentSale> => {
@@ -583,6 +599,8 @@ export function CmsProvider({ children }: { children: ReactNode }) {
         .saveSetting(TYPES_KEY, next);
       await api
         .deleteProductsByType(slug);
+      invalidateProducts();
+      invalidateInventory();
     },
     [types]
   );
@@ -626,9 +644,11 @@ export function CmsProvider({ children }: { children: ReactNode }) {
       updateProduct,
       adjustStock,
       deleteProduct,
+      restoreProduct,
       recordSale,
       recordBulkSale,
       bulkDeleteProducts,
+      bulkRestoreProducts,
       bulkUpdateStatus,
       createCatalogLink,
       revokeCatalogLink,
@@ -654,9 +674,11 @@ export function CmsProvider({ children }: { children: ReactNode }) {
       updateProduct,
       adjustStock,
       deleteProduct,
+      restoreProduct,
       recordSale,
       recordBulkSale,
       bulkDeleteProducts,
+      bulkRestoreProducts,
       bulkUpdateStatus,
       createCatalogLink,
       revokeCatalogLink,

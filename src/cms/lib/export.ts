@@ -73,6 +73,8 @@ const KIND_LABELS: Record<StockMovement["kind"], string> = {
   return: "Return",
   edit: "Adjustment",
   create: "Created",
+  delete: "Deleted",
+  restore: "Restored",
 };
 
 function formatDateTime(date: Date): string {
@@ -883,7 +885,7 @@ function buildInventorySummary(input: InventoryReportInput): SummarySection[] {
     },
   ];
 
-  const kindOrder: StockMovement["kind"][] = ["sale", "return", "edit", "create"];
+  const kindOrder: StockMovement["kind"][] = ["sale", "return", "edit", "create", "delete", "restore"];
   const byKind = new Map<StockMovement["kind"], { count: number; added: number; removed: number }>();
   for (const m of input.movements) {
     const diff = m.newStock - m.prevStock;

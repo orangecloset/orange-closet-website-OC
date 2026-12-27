@@ -767,6 +767,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = "Delete",
   confirmKeyword,
+  children,
 }: {
   open: boolean;
   onClose: () => void;
@@ -775,6 +776,7 @@ export function ConfirmDialog({
   description: string;
   confirmLabel?: string;
   confirmKeyword?: string;
+  children?: ReactNode;
 }) {
   const [keyword, setKeyword] = useState("");
   useEffect(() => {
@@ -806,20 +808,23 @@ export function ConfirmDialog({
         </>
       }
     >
-      {confirmKeyword && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="confirm-keyword-input">
-            Type <span className="font-semibold">{confirmKeyword}</span> to confirm
-          </Label>
-          <Input
-            id="confirm-keyword-input"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder={confirmKeyword}
-            autoComplete="off"
-          />
-        </div>
-      )}
+      <div className="flex flex-col gap-4">
+        {children}
+        {confirmKeyword && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="confirm-keyword-input">
+              Type <span className="font-semibold">{confirmKeyword}</span> to confirm
+            </Label>
+            <Input
+              id="confirm-keyword-input"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder={confirmKeyword}
+              autoComplete="off"
+            />
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { isAuthorized } from "../lib/auth.js";
 import { getCatalogAccess } from "../lib/catalog.js";
@@ -179,7 +179,7 @@ app.post("/", async (c) => {
       status: schema.products.status,
     })
     .from(schema.products)
-    .where(inArray(schema.products.id, productIds));
+    .where(and(inArray(schema.products.id, productIds), isNull(schema.products.deletedAt)));
   const productMap = new Map(productRows.map((row) => [row.id, row]));
 
   const snapshot = buildInquirySnapshot(requestItems, productMap);

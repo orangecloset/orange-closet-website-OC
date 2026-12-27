@@ -121,7 +121,7 @@ export type StockMovement = {
   size: string;
   prevStock: number;
   newStock: number;
-  kind: "sale" | "edit" | "create" | "return";
+  kind: "sale" | "edit" | "create" | "return" | "delete" | "restore";
   reason: string | null;
   changedBy: string | null;
   ref: string | null;
@@ -220,6 +220,27 @@ export const api = {
 
   deleteProduct: (id: string) =>
     request<{ ok: true }>(`/api/products/${id}`, { method: "DELETE" }),
+
+  bulkDeleteProducts: (ids: string[]) =>
+    request<{ ok: true; deletedCount: number; deletedIds: string[] }>(
+      "/api/products/bulk-delete",
+      {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }
+    ),
+
+  restoreProduct: (id: string) =>
+    request<{ ok: true }>(`/api/products/${id}/restore`, { method: "POST" }),
+
+  bulkRestoreProducts: (ids: string[]) =>
+    request<{ ok: true; restoredCount: number; restoredIds: string[] }>(
+      "/api/products/bulk-restore",
+      {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }
+    ),
 
   listSales: () => request<RecentSale[]>("/api/sales?limit=50"),
   getSalesStats: (params: { from: string; to: string; tz: string }) =>

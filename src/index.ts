@@ -11,7 +11,7 @@ import catalogLinksRoutes from "./routes/catalog-links.js";
 import accountRoutes from "./routes/account.js";
 import publicRoutes from "./routes/public.js";
 import inquiriesRoutes from "./routes/inquiries.js";
-import { runCloudinaryGC } from "./routes/cron.js";
+import { purgeExpiredDeletedProducts, runCloudinaryGC } from "./routes/cron.js";
 import { cleanupExpiredInquiries } from "./lib/inquiries.js";
 
 const api = new Hono<{ Bindings: Env }>();
@@ -98,7 +98,13 @@ export default {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async scheduled(event: ScheduledEvent, env: Env, _ctx: CfExecutionContext): Promise<void> {
-    console.log(`[cron] Running scheduled Cloudinary GC at ${new Date(event.scheduledTime).toISOString()}`);
+    console.log(`[cron] Running scheduled maintenance at ${new Date(event.scheduledTime).toISOString()}`);
+    try {
+      const purgedProducts = await purgeExpiredDeletedProducts(env);
+      console.log(`[cron] Purged ${purgedProducts} expired deleted product(s)`);
+    } catch (err) {
+      console.error("[cron] deleted product purge failed:", err);
+    }
     try {
       const result = await runCloudinaryGC(env, false);
       console.log("[cron] GC result:", JSON.stringify(result));

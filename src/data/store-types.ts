@@ -7,6 +7,7 @@ export type CmsProduct = Omit<Product, "type"> & {
   status: ProductStatus;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
   itemCode?: string;
   stock?: number;
 };

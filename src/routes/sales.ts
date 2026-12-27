@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
@@ -292,7 +292,7 @@ app.post("/", async (c) => {
       sections: schema.products.sections,
     })
     .from(schema.products)
-    .where(eq(schema.products.id, body.productId!));
+    .where(and(eq(schema.products.id, body.productId!), isNull(schema.products.deletedAt)));
   if (!productRow) {
     return c.json({ error: "Product not found" }, 404);
   }
@@ -458,7 +458,7 @@ app.post("/bulk", async (c) => {
       sections: schema.products.sections,
     })
     .from(schema.products)
-    .where(inArray(schema.products.id, productIds));
+    .where(and(inArray(schema.products.id, productIds), isNull(schema.products.deletedAt)));
   const productMap = new Map(productRows.map((row) => [row.id, row]));
 
   const stockByProduct = new Map<string, Map<string, number>>();
@@ -628,7 +628,7 @@ app.post("/:id/return", async (c) => {
         colors: schema.products.colors,
       })
       .from(schema.products)
-      .where(eq(schema.products.id, sale.productId))
+      .where(and(eq(schema.products.id, sale.productId), isNull(schema.products.deletedAt)))
       .limit(1);
     if (!product) {
       return c.json({ error: "Product not found; record this as a void instead." }, 400);

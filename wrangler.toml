@@ -14,7 +14,7 @@ run_worker_first = true
 html_handling = "none"
 not_found_handling = "single-page-application"
 
-# Cron trigger for weekly Cloudinary garbage collection
+# Weekly maintenance: Cloudinary garbage collection + expired trash purge
 # Runs every Monday at 3:00 AM UTC
 [triggers]
 crons = ["0 3 * * 1"]

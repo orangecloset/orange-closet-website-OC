@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
@@ -7,6 +7,7 @@ import { getCatalogAccess } from "../lib/catalog.js";
 import { cmsProductToRow, rowToCmsProduct } from "../lib/products.js";
 import {
   applyStockChanges,
+  buildProductLifecycleMovements,
   buildStockDiffMovements,
   flattenStock,
   logStockDiff,
@@ -45,7 +46,7 @@ app.get("/", async (c) => {
     const rows = await db
       .select()
       .from(schema.products)
-      .where(eq(schema.products.status, "active"))
+      .where(and(eq(schema.products.status, "active"), isNull(schema.products.deletedAt)))
       .orderBy(desc(schema.products.createdAt))
       .limit(500);
     return c.json(rows.map(rowToCmsProduct));
@@ -78,11 +79,12 @@ app.get("/", async (c) => {
           soldOut: sql<number>`(count(*) filter (where ${stockTotal} <= 0))::int`,
           addedThisWeek: sql<number>`(count(*) filter (where ${schema.products.createdAt} > now() - interval '7 days'))::int`,
         })
-        .from(schema.products),
+        .from(schema.products)
+        .where(isNull(schema.products.deletedAt)),
       db
         .select()
         .from(schema.products)
-        .where(sql`${stockTotal} <= 0`)
+        .where(and(isNull(schema.products.deletedAt), sql`${stockTotal} <= 0`))
         .orderBy(desc(schema.products.createdAt)),
     ]);
 
@@ -92,7 +94,14 @@ app.get("/", async (c) => {
     });
   }
 
-  const conditions = [];
+  const isDeletedView = status === "deleted";
+  if (isDeletedView && !(await getAuthUser(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const conditions = [
+    isDeletedView ? isNotNull(schema.products.deletedAt) : isNull(schema.products.deletedAt),
+  ];
   if (search) {
     const term = `%${search.replace(/[%_]/g, "\\$&")}%`;
     conditions.push(
@@ -101,7 +110,7 @@ app.get("/", async (c) => {
   }
   if (type && type !== "all") conditions.push(eq(schema.products.type, type));
   if (category && category !== "all") conditions.push(eq(schema.products.category, category));
-  if (status && status !== "all") conditions.push(eq(schema.products.status, status));
+  if (!isDeletedView && status && status !== "all") conditions.push(eq(schema.products.status, status));
   if (availability === "available") conditions.push(sql`${stockTotal} > 0`);
   if (availability === "soldout") conditions.push(sql`${stockTotal} <= 0`);
   const idsParam = c.req.query("ids");
@@ -110,7 +119,7 @@ app.get("/", async (c) => {
     conditions.push(inArray(schema.products.id, ids.length > 0 ? ids : ["__none__"]));
   }
 
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(...conditions);
 
   const [countResult, rows] = await Promise.all([
     db
@@ -121,7 +130,7 @@ app.get("/", async (c) => {
       .select()
       .from(schema.products)
       .where(where)
-      .orderBy(desc(schema.products.createdAt))
+      .orderBy(isDeletedView ? desc(schema.products.deletedAt) : desc(schema.products.createdAt))
       .limit(limit)
       .offset((page - 1) * limit),
   ]);
@@ -253,7 +262,7 @@ app.post("/:id/stock-adjustments", async (c) => {
   const [row] = await db
     .select({ name: schema.products.name, colors: schema.products.colors })
     .from(schema.products)
-    .where(eq(schema.products.id, id));
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)));
   if (!row) return c.json({ error: "Product not found" }, 404);
 
   const before = flattenStock(row.colors);
@@ -304,19 +313,157 @@ app.post("/:id/stock-adjustments", async (c) => {
   });
 });
 
+app.post("/bulk-delete", async (c) => {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (authUser.role !== "super_admin") {
+    return c.json({ error: "Only super admins can bulk delete products." }, 403);
+  }
+
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => null);
+  const rawIds = Array.isArray(body?.ids) ? body.ids : [];
+  const ids = Array.from(
+    new Set(rawIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0))
+  );
+  if (ids.length === 0) {
+    return c.json({ error: "No product ids provided." }, 400);
+  }
+  if (ids.length > 200) {
+    return c.json({ error: "Cannot delete more than 200 products at once." }, 400);
+  }
+
+  const db = getDb(c.env);
+  const rows = await db
+    .select({ id: schema.products.id, name: schema.products.name, colors: schema.products.colors })
+    .from(schema.products)
+    .where(and(inArray(schema.products.id, ids), isNull(schema.products.deletedAt)));
+
+  if (rows.length === 0) {
+    return c.json({ ok: true, deletedCount: 0, deletedIds: [] });
+  }
+
+  const changedBy = await resolveChangedBy(c.env, authUser.id);
+  const movements = rows.flatMap((row) =>
+    buildProductLifecycleMovements({
+      productId: row.id,
+      productName: row.name,
+      colors: row.colors,
+      kind: "delete",
+      reason: "Bulk delete",
+      changedBy,
+    })
+  );
+
+  const now = new Date();
+  const targetIds = rows.map((r) => r.id);
+  const updateQuery = db
+    .update(schema.products)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(inArray(schema.products.id, targetIds), isNull(schema.products.deletedAt)));
+  const insertQuery = db
+    .insert(schema.stockMovements)
+    .values(toMovementValues(movements));
+
+  await db.batch([updateQuery, insertQuery]);
+
+  return c.json({ ok: true, deletedCount: targetIds.length, deletedIds: targetIds });
+});
+
+app.post("/bulk-restore", async (c) => {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => null);
+  const rawIds = Array.isArray(body?.ids) ? body.ids : [];
+  const ids = Array.from(
+    new Set(rawIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0))
+  );
+  if (ids.length === 0) {
+    return c.json({ error: "No product ids provided." }, 400);
+  }
+  if (ids.length > 200) {
+    return c.json({ error: "Cannot restore more than 200 products at once." }, 400);
+  }
+
+  const db = getDb(c.env);
+  const rows = await db
+    .select({ id: schema.products.id, name: schema.products.name, colors: schema.products.colors })
+    .from(schema.products)
+    .where(and(inArray(schema.products.id, ids), isNotNull(schema.products.deletedAt)));
+
+  if (rows.length === 0) {
+    return c.json({ ok: true, restoredCount: 0, restoredIds: [] });
+  }
+
+  const changedBy = await resolveChangedBy(c.env, authUser.id);
+  const movements = rows.flatMap((row) =>
+    buildProductLifecycleMovements({
+      productId: row.id,
+      productName: row.name,
+      colors: row.colors,
+      kind: "restore",
+      reason: "Bulk restore",
+      changedBy,
+    })
+  );
+
+  const now = new Date();
+  const targetIds = rows.map((r) => r.id);
+  const updateQuery = db
+    .update(schema.products)
+    .set({ deletedAt: null, updatedAt: now })
+    .where(and(inArray(schema.products.id, targetIds), isNotNull(schema.products.deletedAt)));
+  const insertQuery = db
+    .insert(schema.stockMovements)
+    .values(toMovementValues(movements));
+
+  await db.batch([updateQuery, insertQuery]);
+
+  return c.json({ ok: true, restoredCount: targetIds.length, restoredIds: targetIds });
+});
+
 app.delete("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
   const type = typeof c.req.query("type") === "string" ? c.req.query("type")! : "";
   if (!type) return c.json({ error: "Missing type" }, 400);
 
   const db = getDb(c.env);
-  const deleted = await db
-    .delete(schema.products)
-    .where(eq(schema.products.type, type))
-    .returning({ id: schema.products.id });
-  return c.json({ ok: true, deletedIds: deleted.map((d) => d.id) });
+  const rows = await db
+    .select({ id: schema.products.id, name: schema.products.name, colors: schema.products.colors })
+    .from(schema.products)
+    .where(and(eq(schema.products.type, type), isNull(schema.products.deletedAt)));
+
+  if (rows.length === 0) {
+    return c.json({ ok: true, deletedIds: [] });
+  }
+
+  const changedBy = await resolveChangedBy(c.env, authUser.id);
+  const movements = rows.flatMap((row) =>
+    buildProductLifecycleMovements({
+      productId: row.id,
+      productName: row.name,
+      colors: row.colors,
+      kind: "delete",
+      reason: `Deleted category (${type})`,
+      changedBy,
+    })
+  );
+
+  const now = new Date();
+  const targetIds = rows.map((r) => r.id);
+  const updateQuery = db
+    .update(schema.products)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(inArray(schema.products.id, targetIds), isNull(schema.products.deletedAt)));
+  const insertQuery = db
+    .insert(schema.stockMovements)
+    .values(toMovementValues(movements));
+
+  await db.batch([updateQuery, insertQuery]);
+  return c.json({ ok: true, deletedIds: targetIds });
 });
 
 // /api/products/:id
@@ -330,7 +477,10 @@ app.get("/:id", async (c) => {
   }
 
   const db = getDb(c.env);
-  const [row] = await db.select().from(schema.products).where(eq(schema.products.id, id));
+  const [row] = await db
+    .select()
+    .from(schema.products)
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)));
   if (!row) return c.json({ error: "Product not found" }, 404);
   return c.json(rowToCmsProduct(row));
 });
@@ -360,7 +510,7 @@ app.put("/:id", async (c) => {
       sizes: schema.products.sizes,
     })
     .from(schema.products)
-    .where(eq(schema.products.id, id));
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)));
   if (!oldRow) return c.json({ error: "Product not found" }, 404);
 
   const values = cmsProductToRow(body as never);
@@ -413,7 +563,7 @@ app.put("/:id", async (c) => {
   const updated = await db
     .update(schema.products)
     .set(values)
-    .where(eq(schema.products.id, id))
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)))
     .returning({ id: schema.products.id });
   if (updated.length === 0) return c.json({ error: "Product not found" }, 404);
 
@@ -488,9 +638,46 @@ app.patch("/:id", async (c) => {
   const updated = await db
     .update(schema.products)
     .set(values)
-    .where(eq(schema.products.id, id))
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)))
     .returning({ id: schema.products.id });
   if (updated.length === 0) return c.json({ error: "Product not found" }, 404);
+  return c.json({ ok: true });
+});
+
+app.post("/:id/restore", async (c) => {
+  const id = c.req.param("id");
+  if (!id) return c.json({ error: "Missing product id" }, 400);
+
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+
+  const db = getDb(c.env);
+  const [row] = await db
+    .select({ id: schema.products.id, name: schema.products.name, colors: schema.products.colors })
+    .from(schema.products)
+    .where(and(eq(schema.products.id, id), isNotNull(schema.products.deletedAt)));
+  if (!row) return c.json({ error: "Deleted product not found" }, 404);
+
+  const changedBy = await resolveChangedBy(c.env, authUser.id);
+  const movements = buildProductLifecycleMovements({
+    productId: row.id,
+    productName: row.name,
+    colors: row.colors,
+    kind: "restore",
+    reason: "Restored product",
+    changedBy,
+  });
+
+  const now = new Date();
+  const updateQuery = db
+    .update(schema.products)
+    .set({ deletedAt: null, updatedAt: now })
+    .where(and(eq(schema.products.id, id), isNotNull(schema.products.deletedAt)));
+  const insertQuery = db
+    .insert(schema.stockMovements)
+    .values(toMovementValues(movements));
+
+  await db.batch([updateQuery, insertQuery]);
   return c.json({ ok: true });
 });
 
@@ -498,16 +685,38 @@ app.delete("/:id", async (c) => {
   const id = c.req.param("id");
   if (!id) return c.json({ error: "Missing product id" }, 400);
 
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
   const db = getDb(c.env);
-  const deleted = await db
-    .delete(schema.products)
-    .where(eq(schema.products.id, id))
-    .returning({ id: schema.products.id });
-  if (deleted.length === 0) return c.json({ error: "Product not found" }, 404);
+  const [row] = await db
+    .select({ id: schema.products.id, name: schema.products.name, colors: schema.products.colors })
+    .from(schema.products)
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)));
+  if (!row) return c.json({ error: "Product not found" }, 404);
+
+  const changedBy = await resolveChangedBy(c.env, authUser.id);
+  const movements = buildProductLifecycleMovements({
+    productId: row.id,
+    productName: row.name,
+    colors: row.colors,
+    kind: "delete",
+    reason: "Deleted product",
+    changedBy,
+  });
+
+  const now = new Date();
+  const updateQuery = db
+    .update(schema.products)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)));
+  const insertQuery = db
+    .insert(schema.stockMovements)
+    .values(toMovementValues(movements));
+
+  await db.batch([updateQuery, insertQuery]);
   return c.json({ ok: true });
 });
 
