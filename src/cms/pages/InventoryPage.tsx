@@ -189,7 +189,11 @@ export default function InventoryPage() {
               <Download className="h-4 w-4 shrink-0" />
               Export
             </Button>
-            <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/sales-history")}>
+            <Button
+              variant="secondary"
+              size="header"
+              onClick={() => navigate("/cms-admin/sales-history", { state: { from: "inventory" } })}
+            >
               Sales History
               <ChevronRight className="h-4 w-4 shrink-0" />
             </Button>

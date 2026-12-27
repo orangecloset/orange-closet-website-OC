@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Download, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, History, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import type { CmsProduct, RecentSale } from "../../data/store-types";
@@ -801,19 +801,32 @@ export default function SoldPage() {
         title="Sell"
         subtitle="Record sales"
         actions={
-          <Button
-            variant="secondary"
-            size="header"
-            className="w-full sm:w-auto"
-            onClick={() => {
-              setLoadRefInput("");
-              setLoadRefOpen(true);
-            }}
-            disabled={loadingInquiry}
-          >
-            <Inbox className="h-4 w-4" />
-            Load ref
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              size="header"
+              className="w-full sm:w-auto"
+              onClick={() => {
+                setLoadRefInput("");
+                setLoadRefOpen(true);
+              }}
+              disabled={loadingInquiry}
+            >
+              <Inbox className="h-4 w-4" />
+              Load ref
+            </Button>
+            <Button
+              variant="secondary"
+              size="header"
+              className="w-full sm:w-auto"
+              onClick={() =>
+                navigate("/cms-admin/sales-history", { state: { from: "sell" } })
+              }
+            >
+              <History className="h-4 w-4" />
+              Sales History
+            </Button>
+          </>
         }
       />
 
@@ -1507,7 +1520,7 @@ export default function SoldPage() {
               disabled={!!receiptBusyId}
               onClick={() => {
                 setCompletedSales([]);
-                navigate("/cms-admin/sales-history");
+                navigate("/cms-admin/sales-history", { state: { from: "sell" } });
               }}
             >
               View Sales History

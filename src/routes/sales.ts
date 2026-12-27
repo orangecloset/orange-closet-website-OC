@@ -131,9 +131,9 @@ app.get("/stats", async (c) => {
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to.getTime() <= from.getTime()) {
     return c.json({ error: "Invalid date range" }, 400);
   }
-  const maxRangeMs = 92 * 24 * 60 * 60 * 1000;
+  const maxRangeMs = 366 * 24 * 60 * 60 * 1000;
   if (to.getTime() - from.getTime() > maxRangeMs) {
-    return c.json({ error: "Date range must be 90 days or less" }, 400);
+    return c.json({ error: "Date range must be 366 days or less" }, 400);
   }
 
   const requestedTz = (c.req.query("tz") ?? "").trim();

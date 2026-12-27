@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Ban, ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useCms } from "../store/cmsContext";
 import type { RecentSale } from "../../data/store-types";
 import { api, apiErrorMessage } from "../lib/api";
@@ -33,7 +33,15 @@ function formatMoney(value: number): string {
 export default function SalesHistoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
+  const cameFrom = (location.state as { from?: string } | null)?.from;
+  const backTarget =
+    cameFrom === "inventory"
+      ? { to: "/cms-admin/inventory", label: "Back to Inventory" }
+      : cameFrom === "dashboard"
+        ? { to: "/cms-admin", label: "Back to Dashboard" }
+        : { to: "/cms-admin/sell", label: "Back to Sell" };
 
   const [items, setItems] = useState<RecentSale[]>([]);
   const [totalItems, setTotalItems] = useState(0);
@@ -163,14 +171,13 @@ export default function SalesHistoryPage() {
     }
   };
 
-  const renderSaleActions = (sale: RecentSale) => {
-    const status = sale.status ?? "completed";
+  const renderSaleStatusIcon = (status: RecentSale["status"]) => {
     if (status === "returned") {
       return (
         <span
           title="Returned"
           aria-label="Returned"
-          className="flex h-7 w-7 items-center justify-center text-[var(--fg-muted)]"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)]"
         >
           <RotateCcw className="h-4 w-4" />
         </span>
@@ -181,12 +188,18 @@ export default function SalesHistoryPage() {
         <span
           title="Voided"
           aria-label="Voided"
-          className="flex h-7 w-7 items-center justify-center text-[var(--fg-muted)]"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-muted)]"
         >
           <Ban className="h-4 w-4" />
         </span>
       );
     }
+    return null;
+  };
+
+  const renderSaleActions = (sale: RecentSale) => {
+    const status = sale.status ?? "completed";
+    if (status !== "completed") return null;
     return (
       <div onClick={(e) => e.stopPropagation()}>
         <ActionMenu
@@ -223,8 +236,8 @@ export default function SalesHistoryPage() {
               <Download className="h-4 w-4 shrink-0" />
               Export
             </Button>
-            <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/inventory")}>
-              Back to Inventory
+            <Button variant="secondary" size="header" onClick={() => navigate(backTarget.to)}>
+              {backTarget.label}
             </Button>
           </>
         }
@@ -271,11 +284,13 @@ export default function SalesHistoryPage() {
                       }`}
                     >
                       <td className="whitespace-nowrap py-3 pl-6 pr-2 text-sm">
-                        <div className="flex items-center gap-1.5">
-                          {s.receiptNo ? <Badge color="grey">{s.receiptNo}</Badge> : <span className="text-[var(--fg-muted)]">—</span>}
-                          {status === "returned" && <Badge color="blue">Returned</Badge>}
-                          {status === "voided" && <Badge color="red">Voided</Badge>}
-                        </div>
+                        {status !== "completed" ? (
+                          renderSaleStatusIcon(status)
+                        ) : s.receiptNo ? (
+                          <Badge color="grey">{s.receiptNo}</Badge>
+                        ) : (
+                          <span className="text-[var(--fg-muted)]">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3">
@@ -387,9 +402,11 @@ export default function SalesHistoryPage() {
                       {renderSaleActions(s)}
                     </div>
                     <div className="flex items-center gap-1">
-                      {status === "returned" && <Badge color="blue">Returned</Badge>}
-                      {status === "voided" && <Badge color="red">Voided</Badge>}
-                      {s.receiptNo && <Badge color="grey">{s.receiptNo}</Badge>}
+                      {status !== "completed" ? (
+                        renderSaleStatusIcon(status)
+                      ) : s.receiptNo ? (
+                        <Badge color="grey">{s.receiptNo}</Badge>
+                      ) : null}
                     </div>
                   </div>
                 </div>

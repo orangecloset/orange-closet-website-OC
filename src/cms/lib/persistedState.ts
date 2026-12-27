@@ -13,6 +13,15 @@ function readStoredValue<T>(key: string, fallback: T): T {
   }
 }
 
+export function setPersistedState<T>(key: string, value: T): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+  } catch {
+    /* ignore storage errors (private mode, quota) */
+  }
+}
+
 /**
  * State backed by sessionStorage so list filters, search, tabs and pagination
  * survive navigating into a detail page and back (or refreshing the tab).
@@ -30,12 +39,7 @@ export function usePersistentState<T>(
   });
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
-    } catch {
-      /* ignore storage errors (private mode, quota) */
-    }
+    setPersistedState(key, value);
   }, [key, value]);
 
   return [value, setValue];
