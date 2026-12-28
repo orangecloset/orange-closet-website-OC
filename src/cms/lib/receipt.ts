@@ -86,36 +86,42 @@ const RECEIPT_STYLES = `
   .logo { width: 52px; height: 52px; object-fit: contain; flex-shrink: 0; }
   .header-text { display: flex; flex-direction: column; align-items: flex-start; }
   .store-name { font-size: 20px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
-  .receipt-title { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; margin-top: 4px; color: #444; }
-  .receipt-no { font-size: 12px; margin-top: 6px; color: #666; }
+  .receipt-title { display: flex; align-items: center; gap: 6px; font-size: 13px; letter-spacing: 3px; text-transform: uppercase; margin-top: 4px; color: #444; }
+  .receipt-dot { color: #666; letter-spacing: 0; }
+  .receipt-no { font-size: 12px; color: #666; letter-spacing: 2px; }
   .product { display: flex; gap: 14px; padding: 16px 0; border-bottom: 1px solid #ddd; }
   .product img { width: 140px; height: 175px; object-fit: cover; border-radius: 4px; flex-shrink: 0; background: #f3f3f3; }
   .product-info { flex: 1; min-width: 0; }
-  .product-name { font-size: 15px; font-weight: 600; }
-  .product-meta { font-size: 12px; color: #555; margin-top: 4px; line-height: 1.6; }
-  table.totals { width: 100%; border-collapse: collapse; margin-top: 4px; }
-  table.totals td { padding: 4px 0; font-size: 13px; line-height: 1.5; }
-  table.totals tr.qty td { padding-bottom: 12px; }
-  table.totals tr.grand td { border-top: 1px solid #1a1a1a; padding-top: 10px; font-weight: 700; font-size: 15px; }
+  .product-name { font-size: 14px; font-weight: 600; }
+  .product-meta { font-size: 11px; color: #555; margin-top: 4px; line-height: 1.55; }
+  table.totals { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  table.totals td { padding: 2px 0; font-size: 12px; line-height: 1.5; }
+  table.totals td.label { color: #666; }
+  table.totals td.value { text-align: right; font-weight: 600; padding-right: 20px; }
+  table.totals td.value:last-child { padding-right: 0; }
+  table.totals td.label:not(:first-child) { padding-left: 12px; }
   table.details { width: 100%; border-collapse: collapse; padding: 12px 0; }
   table.details td { font-size: 12px; padding: 3px 0; vertical-align: top; }
   table.details td:first-child { color: #666; width: 150px; padding-right: 24px; }
+  .sections-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .sections-row table.details td:first-child { width: 125px; padding-right: 16px; }
   .section { padding: 12px 0; border-bottom: 1px solid #ddd; }
+  .main > .section:last-child, .main > .sections-row:last-child .section { border-bottom: none; }
   .section-label { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: #888; margin-bottom: 6px; }
-  .content-desc { font-size: 12px; color: #333; line-height: 1.6; margin-bottom: 8px; }
+  .content-desc { font-size: 11px; color: #333; line-height: 1.55; margin-bottom: 8px; }
   .content-desc p { margin: 2px 0; }
   .content-desc p:first-child { margin-top: 0; }
   .content-desc p:last-child { margin-bottom: 0; }
-  .content-desc h1, .content-desc h2, .content-desc h3, .content-desc h4, .content-desc h5, .content-desc h6 { font-size: 12px; font-weight: 600; margin: 6px 0 2px; }
+  .content-desc h1, .content-desc h2, .content-desc h3, .content-desc h4, .content-desc h5, .content-desc h6 { font-size: 11px; font-weight: 600; margin: 6px 0 2px; }
   .content-desc strong, .content-desc b { font-weight: 700; }
   .content-desc em, .content-desc i { font-style: italic; }
   .content-desc u { text-decoration: underline; }
   .content-desc s { text-decoration: line-through; }
   .content-desc ul { list-style: disc; padding-left: 18px; margin: 2px 0; }
   .content-desc ol { list-style: decimal; padding-left: 18px; margin: 2px 0; }
-  .content-desc li { font-size: 12px; color: #333; line-height: 1.6; }
+  .content-desc li { font-size: 11px; color: #333; line-height: 1.55; }
   .content-desc table { width: 100%; border-collapse: collapse; margin: 4px 0; }
-  .content-desc td, .content-desc th { font-size: 12px; color: #333; padding: 3px 24px 3px 0; vertical-align: top; text-align: left; }
+  .content-desc td, .content-desc th { font-size: 11px; color: #333; padding: 3px 24px 3px 0; vertical-align: top; text-align: left; }
   .content-desc td:last-child, .content-desc th:last-child { padding-right: 0; }
   .content-desc th { font-weight: 600; }
   .content-desc a { color: #1a1a1a; text-decoration: underline; }
@@ -139,7 +145,6 @@ function scopeReceiptCss(scope: string): string {
 
 export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: ReceiptData): string {
   const unit = parsePrice(sale.price);
-  const total = unit * sale.quantity;
   const image = flexibleImageUrl(sale.productImage);
 
   const sections = (productContent?.sections ?? []).filter(
@@ -156,6 +161,31 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
     `).join("")}
   </div>`
       : "";
+
+  const transactionSection = `
+    <div class="section">
+      <div class="section-label">Transaction Details</div>
+      <table class="details">
+        <tr><td>Date sold</td><td>${esc(formatDate(sale.soldAt))}</td></tr>
+        <tr><td>Time of transaction</td><td>${esc(formatTime(sale.createdAt))}</td></tr>
+        ${sale.paymentMethod ? `<tr><td>Payment method</td><td>${esc(sale.paymentMethod)}</td></tr>` : ""}
+        ${sale.itemCode ? `<tr><td>Item code</td><td>${esc(sale.itemCode)}</td></tr>` : ""}
+      </table>
+    </div>`;
+
+  const customerSection = (sale.customerName || sale.customerPhone || sale.customerEmail) ? `
+    <div class="section">
+      <div class="section-label">Customer</div>
+      <table class="details">
+        ${sale.customerName ? `<tr><td>Name</td><td>${esc(sale.customerName)}</td></tr>` : ""}
+        ${sale.customerPhone ? `<tr><td>Contact no.</td><td>${esc(sale.customerPhone)}</td></tr>` : ""}
+        ${sale.customerEmail ? `<tr><td>Email</td><td>${esc(sale.customerEmail)}</td></tr>` : ""}
+      </table>
+    </div>` : "";
+
+  const infoSections = customerSection
+    ? `<div class="sections-row">${transactionSection}${customerSection}</div>`
+    : transactionSection;
 
   return `<!DOCTYPE html>
 <html>
@@ -177,8 +207,11 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
       ${logoUrl ? `<img class="logo" src="${esc(flexibleImageUrl(logoUrl))}" alt="" onerror="this.style.display='none'" />` : ""}
       <div class="header-text">
         <div class="store-name">${esc(storeName)}</div>
-        <div class="receipt-title">Sales Receipt</div>
-        <div class="receipt-no">No. ${esc(sale.receiptNo || "—")}</div>
+        <div class="receipt-title">
+          <span>Sales Receipt</span>
+          <span class="receipt-dot">•</span>
+          <span class="receipt-no">${esc(sale.receiptNo || "—")}</span>
+        </div>
       </div>
     </div>
 
@@ -191,37 +224,26 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
           ${sale.size ? `Size: ${esc(sale.size)}` : ""}
         </div>
         <table class="totals">
-          <tr><td>Unit price</td><td style="text-align:right">${formatMoney(unit)}</td></tr>
-          <tr class="qty"><td>Quantity</td><td style="text-align:right">× ${sale.quantity}</td></tr>
-          <tr class="grand"><td>Total</td><td style="text-align:right">${formatMoney(total)}</td></tr>
+          <tr>
+            <td class="label">Unit price</td>
+            <td class="value">${formatMoney(unit)}</td>
+            <td class="label">Quantity</td>
+            <td class="value">× ${sale.quantity}</td>
+          </tr>
         </table>
       </div>
     </div>
 
-    <div class="section">
-      <div class="section-label">Transaction Details</div>
-      <table class="details">
-        <tr><td>Date sold</td><td>${esc(formatDate(sale.soldAt))}</td></tr>
-        <tr><td>Time of transaction</td><td>${esc(formatTime(sale.createdAt))}</td></tr>
-        ${sale.paymentMethod ? `<tr><td>Payment method</td><td>${esc(sale.paymentMethod)}</td></tr>` : ""}
-        ${sale.itemCode ? `<tr><td>Item code</td><td>${esc(sale.itemCode)}</td></tr>` : ""}
-      </table>
-    </div>
-
-    ${(sale.customerName || sale.customerPhone || sale.customerEmail) ? `
-    <div class="section">
-      <div class="section-label">Customer</div>
-      <table class="details">
-        ${sale.customerName ? `<tr><td>Name</td><td>${esc(sale.customerName)}</td></tr>` : ""}
-        ${sale.customerPhone ? `<tr><td>Contact no.</td><td>${esc(sale.customerPhone)}</td></tr>` : ""}
-        ${sale.customerEmail ? `<tr><td>Email</td><td>${esc(sale.customerEmail)}</td></tr>` : ""}
-      </table>
-    </div>` : ""}
+    ${infoSections}
 
     ${contentSection}
   </div>
 
   <div class="bottom">
+    <div class="footer">
+      Thank you for your purchase!
+    </div>
+
     <div class="signatures">
       <div class="sig">
         <div class="sig-line"></div>
@@ -231,11 +253,6 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
         <div class="sig-line"></div>
         <div class="sig-label">Received by (Admin/Staff)</div>
       </div>
-    </div>
-
-    <div class="footer">
-      Thank you for your purchase!<br/>
-      Receipt generated on ${esc(formatDate(new Date().toISOString()))} at ${esc(formatTime(new Date().toISOString()))}
     </div>
   </div>
 </div>
