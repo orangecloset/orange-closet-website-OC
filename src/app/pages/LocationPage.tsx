@@ -1,10 +1,8 @@
-import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { MapPin, Navigation } from "lucide-react";
 import { useCatalog } from "../context/CatalogContext";
 import { usePageTitle } from "../hooks/usePageTitle";
-
-const StoreMap = lazy(() => import("../components/StoreMap"));
+import StoreMap from "../components/StoreMap";
 
 function parseCoordinate(value: string | undefined, min: number, max: number): number | null {
   const trimmed = value?.trim() ?? "";
@@ -43,19 +41,7 @@ export default function LocationPage() {
         <div className="min-w-0">
           <div className="relative isolate border border-gray-100 bg-gray-100 overflow-hidden h-[320px] sm:h-[420px] lg:h-[520px]">
             {hasMap ? (
-              <Suspense
-                fallback={
-                  <div className="flex h-full w-full items-center justify-center bg-gray-100 text-[10px] uppercase tracking-widest text-gray-400">
-                    Loading map...
-                  </div>
-                }
-              >
-                <StoreMap
-                  lat={lat}
-                  lng={lng}
-                  label={settings.storeName || "Store location"}
-                />
-              </Suspense>
+              <StoreMap lat={lat} lng={lng} label={settings.storeName || "Store location"} />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center text-gray-400">
                 <MapPin className="h-8 w-8" strokeWidth={1.25} />
@@ -66,7 +52,7 @@ export default function LocationPage() {
             )}
           </div>
           <div className="mt-2 flex items-center justify-between gap-3 text-[10px] uppercase tracking-widest text-gray-400">
-            <span>© OpenStreetMap contributors · OpenFreeMap</span>
+            <span>© OpenStreetMap contributors</span>
           </div>
         </div>
 
