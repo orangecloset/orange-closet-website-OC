@@ -53,6 +53,11 @@ export default function LocationPage() {
           </div>
           <div className="mt-2 flex items-center justify-between gap-3 text-[10px] uppercase tracking-widest text-gray-400">
             <span>© OpenStreetMap contributors</span>
+            {hasMap && (
+              <span className="hidden sm:inline">
+                {lat.toFixed(5)}, {lng.toFixed(5)}
+              </span>
+            )}
           </div>
         </div>
 
@@ -78,11 +83,6 @@ export default function LocationPage() {
               <Navigation className="h-4 w-4" strokeWidth={1.5} />
               Open in Google Maps
             </a>
-          )}
-          {hasMap && (
-            <p className="mt-4 text-[10px] uppercase tracking-widest text-gray-400">
-              {lat.toFixed(5)}, {lng.toFixed(5)}
-            </p>
           )}
           <Link
             to="/"
