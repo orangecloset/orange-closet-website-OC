@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, Share2, ShoppingBag, X } from "lucide-react";
-import { TYPE_LABELS, colorStock, productColorCss } from "../../data/products";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, X } from "lucide-react";
+import { BagIcon, ShareIcon } from "../components/icons";
+import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
@@ -17,7 +18,7 @@ import type {
   ReactNode,
 } from "react";
 
-const MAX_LIGHTBOX_ZOOM = 4;
+const MAX_LIGHTBOX_ZOOM = 2;
 
 function GalleryImage({
   src,
@@ -40,7 +41,7 @@ function GalleryImage({
   if (failed) {
     return (
       <div className={`bg-gray-100 flex items-center justify-center ${className ?? ""}`}>
-        <ShoppingBag className="w-10 h-10 text-gray-300" />
+        <BagIcon className="w-10 h-10 text-gray-300" />
       </div>
     );
   }
@@ -119,10 +120,12 @@ function Accordion({
 
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
+  const [searchParams] = useSearchParams();
   const { getProduct, productsByType, settings, types } = useCatalog();
   const { addItem: addToBag, items: bagItems } = useBag();
   const viewport = useViewport();
   const product = productId ? getProduct(productId) : undefined;
+  const colorParam = searchParams.get("color");
 
   const colorOrder: number[] = (() => {
     if (!product) return [];
@@ -132,13 +135,25 @@ export default function ProductDetailPage() {
     return [...available, ...unavailable];
   })();
 
+  const requestedColorIndex = useMemo(() => {
+    if (!product || !colorParam) return null;
+    const normalized = colorParam.trim().toLowerCase();
+    const idx = product.colors.findIndex(
+      (c) => c.name.trim().toLowerCase() === normalized
+    );
+    return idx >= 0 ? idx : null;
+  }, [product, colorParam]);
+
   const [pickedColor, setPickedColor] = useState<number | null>(null);
+  const [selectedSize, setSelectedSize] = useState<string>("");
   const colorIndex = Math.min(
-    pickedColor ?? colorOrder[0] ?? 0,
+    pickedColor ?? requestedColorIndex ?? colorOrder[0] ?? 0,
     Math.max((product?.colors.length ?? 1) - 1, 0)
   );
   const [imageIndex, setImageIndex] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxClosing, setLightboxClosing] = useState(false);
+  const lightboxCloseTimerRef = useRef<number | undefined>(undefined);
   const lightboxCloseRef = useRef<HTMLButtonElement>(null);
   const [lightboxFade, setLightboxFade] = useState<string | null>(null);
   const lightboxFadeKeyRef = useRef(0);
@@ -151,6 +166,12 @@ export default function ProductDetailPage() {
   const lightboxPanRef = useRef<{ x: number; y: number } | null>(null);
   const lightboxDraggedRef = useRef(false);
   const [failedImages, setFailedImages] = useState<string[]>([]);
+
+  const activeColorObj = product?.colors[colorIndex];
+  const activeColor = activeColorObj;
+  const activeImages = variantImages(activeColorObj, selectedSize).filter(
+    (src) => !failedImages.includes(src)
+  );
 
   const galleryRef = useRef<HTMLDivElement>(null);
   const imageCountRef = useRef(0);
@@ -312,27 +333,21 @@ export default function ProductDetailPage() {
     setQuantity(1);
     setFailedImages([]);
     setSelectedSize("");
-  }, [product?.id]);
+  }, [product?.id, colorParam]);
 
   const handleImageError = (src: string) => {
     setFailedImages((prev) => (prev.includes(src) ? prev : [...prev, src]));
   };
 
-  const validImageCount = product?.colors[colorIndex]?.images.filter(
-    (src) => !failedImages.includes(src)
-  ).length;
   useEffect(() => {
-    if (validImageCount !== undefined && imageIndex >= validImageCount) {
-      setImageIndex(Math.max(validImageCount - 1, 0));
+    if (imageIndex >= activeImages.length) {
+      setImageIndex(Math.max(activeImages.length - 1, 0));
     }
-  }, [failedImages, validImageCount, imageIndex]);
-
-  const activeImageCount =
-    product?.colors[colorIndex]?.images.filter((src) => !failedImages.includes(src)).length ?? 0;
+  }, [activeImages.length, imageIndex]);
 
   useEffect(() => {
-    imageCountRef.current = activeImageCount;
-  }, [activeImageCount]);
+    imageCountRef.current = activeImages.length;
+  }, [activeImages.length]);
 
   useEffect(() => {
     const activeThumb = thumbRefs.current[imageIndex];
@@ -343,7 +358,7 @@ export default function ProductDetailPage() {
     });
   }, [imageIndex]);
 
-  const needsSize = (product?.sizes.length ?? 0) > 0;
+  const needsSize = hasSizeSelector(activeColorObj);
   const cmsTypeInfo = product ? types.find((t) => t.slug === product.type) : undefined;
   const typeLabel = product
     ? (cmsTypeInfo?.label ?? TYPE_LABELS[product.type] ?? product.type)
@@ -351,8 +366,6 @@ export default function ProductDetailPage() {
   const typeRoute = product
     ? (cmsTypeInfo?.route || `/${product.type}`)
     : "/";
-  const activeColorObj = product?.colors[colorIndex];
-  const [selectedSize, setSelectedSize] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const [addedCount, setAddedCount] = useState(1);
@@ -364,6 +377,8 @@ export default function ProductDetailPage() {
   const addedRemainingRef = useRef(0);
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [toastKind, setToastKind] = useState<"added" | "copied">("added");
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const isCustomer = getCatalogMode() === "share";
 
   const variantStock = activeColorObj
@@ -393,6 +408,7 @@ export default function ProductDetailPage() {
     return () => {
       if (addedTimerRef.current !== undefined) window.clearTimeout(addedTimerRef.current);
       if (toastExitTimerRef.current !== undefined) window.clearTimeout(toastExitTimerRef.current);
+      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
 
@@ -456,6 +472,7 @@ export default function ProductDetailPage() {
 
   const handleSelectSize = (size: string) => {
     setSelectedSize(size);
+    setImageIndex(0);
     setQuantity(1);
     clearAddedTimer();
     addedRemainingRef.current = 0;
@@ -493,6 +510,24 @@ export default function ProductDetailPage() {
     );
     setAddedCount(addedQuantity);
     setAdded(true);
+    setToastKind("added");
+    clearToastExitTimer();
+    setToastClosing(false);
+    setToastOpen(true);
+    startAddedTimer(4000);
+  };
+
+  const showCopiedToast = () => {
+    setCopied(true);
+    if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = undefined;
+      setCopied(false);
+    }, 5000);
+    clearAddedTimer();
+    addedRemainingRef.current = 0;
+    setAdded(false);
+    setToastKind("copied");
     clearToastExitTimer();
     setToastClosing(false);
     setToastOpen(true);
@@ -514,13 +549,18 @@ export default function ProductDetailPage() {
       if (!res.ok || !data?.ok || !data.token) return;
       const path = window.location.pathname;
       const url = `${window.location.origin}/catalog/access?t=${encodeURIComponent(data.token)}&p=${encodeURIComponent(path)}`;
-      if (navigator.share && viewport !== "desktop") {
-        await navigator.share({ title: product?.name, url });
-      } else {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 5000);
+      const canNativeShare = typeof navigator.share === "function";
+      if (canNativeShare && viewport !== "desktop") {
+        try {
+          // Pass only the URL so the shared text is the plain link, not a title + link.
+          await navigator.share({ url });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+        }
       }
+      await navigator.clipboard.writeText(url);
+      showCopiedToast();
     } catch {
       // user cancelled or error
     } finally {
@@ -542,9 +582,6 @@ export default function ProductDetailPage() {
       ? `${product.name}${product.colors[colorIndex] ? ` - ${product.colors[colorIndex].name}` : ""}`
       : "Product Not Found"
   );
-
-  const activeColor = product?.colors[colorIndex];
-  const activeImages = (activeColor?.images ?? []).filter((src) => !failedImages.includes(src));
 
   const updateThumbScrollState = useCallback(() => {
     const el = thumbScrollRef.current;
@@ -596,17 +633,68 @@ export default function ProductDetailPage() {
 
   const showThumbChevrons = isDesktop && activeImages.length > 7;
 
+  const openLightbox = useCallback((index: number) => {
+    if (lightboxCloseTimerRef.current) {
+      window.clearTimeout(lightboxCloseTimerRef.current);
+      lightboxCloseTimerRef.current = undefined;
+    }
+    setLightboxClosing(false);
+    setLightboxIndex(index);
+  }, []);
+
+  const closeLightbox = useCallback(() => {
+    if (lightboxCloseTimerRef.current) {
+      window.clearTimeout(lightboxCloseTimerRef.current);
+    }
+    setLightboxClosing(true);
+    lightboxCloseTimerRef.current = window.setTimeout(() => {
+      setLightboxIndex(null);
+      setLightboxClosing(false);
+      setLightboxFade(null);
+      lightboxCloseTimerRef.current = undefined;
+    }, 300);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (lightboxCloseTimerRef.current) {
+        window.clearTimeout(lightboxCloseTimerRef.current);
+      }
+    },
+    []
+  );
+
+  const lightboxOpen = lightboxIndex !== null;
+
   useEffect(() => {
-    if (lightboxIndex === null) return;
+    if (!lightboxOpen) return;
     const scrollY = window.scrollY;
-    const prevRootOverflow = document.documentElement.style.overflow;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevBodyPaddingRight = document.body.style.paddingRight;
+    const body = document.body;
+    const prevRootOverscroll = document.documentElement.style.overscrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const prevBodyPaddingRight = body.style.paddingRight;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
 
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
+    document.documentElement.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
+    if (scrollbarWidth > 0) {
+      const currentPadding = parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${currentPadding + scrollbarWidth}px`;
+    }
+    // Pin the page in place instead of setting overflow hidden on <html>, which
+    // resets the scroll position to the top on some mobile browsers.
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
 
     lightboxCloseRef.current?.focus();
 
@@ -614,7 +702,7 @@ export default function ProductDetailPage() {
     const getFocusable = () => lightbox ? Array.from(lightbox.querySelectorAll<HTMLElement>("button, [href], [tabindex]:not([tabindex='-1'])")) : [];
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setLightboxIndex(null); return; }
+      if (e.key === "Escape") { closeLightbox(); return; }
       if (e.key === "ArrowRight") { navigateLightboxRef.current(1); return; }
       if (e.key === "ArrowLeft") { navigateLightboxRef.current(-1); return; }
       if (e.key === "Tab") {
@@ -631,13 +719,19 @@ export default function ProductDetailPage() {
     };
     window.addEventListener("keydown", handleKey);
     return () => {
-      document.documentElement.style.overflow = prevRootOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.body.style.paddingRight = prevBodyPaddingRight;
+      document.documentElement.style.overscrollBehavior = prevRootOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.paddingRight = prevBodyPaddingRight;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
       window.removeEventListener("keydown", handleKey);
-      window.scrollTo(0, scrollY);
+      window.scrollTo({ top: scrollY, left: 0, behavior: "instant" as ScrollBehavior });
     };
-  }, [lightboxIndex]);
+  }, [lightboxOpen, closeLightbox]);
 
   const commitLightboxZoom = useCallback((next: { scale: number; x: number; y: number }) => {
     lightboxZoomRef.current = next;
@@ -789,7 +883,7 @@ export default function ProductDetailPage() {
     if (lightboxZoomRef.current.scale > 1) {
       commitLightboxZoom({ scale: 1, x: 0, y: 0 });
     } else {
-      applyLightboxZoom(2.5, e.clientX, e.clientY);
+      applyLightboxZoom(MAX_LIGHTBOX_ZOOM, e.clientX, e.clientY);
     }
   };
 
@@ -903,7 +997,7 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            <div ref={galleryRef} className="order-1 lg:order-2 relative flex-1 bg-[#f5f5f5] cursor-zoom-in" onClick={() => { if (activeImages.length > 0) setLightboxIndex(imageIndex); }}>
+            <div ref={galleryRef} className="order-1 lg:order-2 relative flex-1 bg-[#f5f5f5] cursor-zoom-in" onClick={() => { if (activeImages.length > 0) openLightbox(imageIndex); }}>
               <div className="relative aspect-square sm:aspect-[4/3] lg:aspect-[3/4] w-full overflow-hidden">
                 {activeImages.length > 0 ? (
                   <div
@@ -929,7 +1023,7 @@ export default function ProductDetailPage() {
                   </div>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
-                    <ShoppingBag className="w-10 h-10 text-gray-300" />
+                    <BagIcon className="w-10 h-10 text-gray-300" />
                   </div>
                 )}
               </div>
@@ -989,7 +1083,7 @@ export default function ProductDetailPage() {
                 aria-label="Share this product"
                 className={`shrink-0 mt-1 transition-colors ${copied ? "text-black cursor-default" : sharing ? "opacity-50 cursor-not-allowed" : "text-gray-500 hover:text-black"}`}
               >
-                {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
+                {copied ? <Check className="w-5 h-5" /> : <ShareIcon className="w-5 h-5" />}
               </button>
             )}
           </div>
@@ -1160,7 +1254,7 @@ export default function ProductDetailPage() {
         </section>
       )}
 
-      {toastOpen && (
+      {toastOpen && toastKind === "added" && (
         <Link
           to="/shopping-bag"
           aria-label={`${addedCount} ${addedCount === 1 ? "item" : "items"} added. View bag.`}
@@ -1175,14 +1269,27 @@ export default function ProductDetailPage() {
         </Link>
       )}
 
+      {toastOpen && toastKind === "copied" && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`toast ${toastClosing ? "anim-out pointer-events-none" : "anim-in"} pointer-events-none fixed bottom-4 sm:bottom-6 left-1/2 z-[110] inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg`}
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Link copied</span>
+        </div>
+      )}
+
       {lightboxIndex !== null && activeImages[lightboxIndex] && (
         <div
           data-lightbox
-          className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90"
+          className={`lightbox fixed inset-0 z-[100] flex touch-none items-center justify-center overflow-hidden overscroll-none bg-black/90 ${
+            lightboxClosing ? "anim-out pointer-events-none" : "anim-in"
+          }`}
           onClick={(e) => {
             if (e.target !== e.currentTarget) return;
             if (lightboxDraggedRef.current) { lightboxDraggedRef.current = false; return; }
-            setLightboxIndex(null);
+            closeLightbox();
           }}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) lightboxDraggedRef.current = false;
@@ -1190,7 +1297,7 @@ export default function ProductDetailPage() {
         >
           <button
             ref={lightboxCloseRef}
-            onClick={() => setLightboxIndex(null)}
+            onClick={closeLightbox}
             className="absolute top-4 right-4 text-white/80 hover:text-white transition-colors z-10"
             aria-label="Close"
           >
@@ -1200,26 +1307,26 @@ export default function ProductDetailPage() {
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(-1); }}
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors z-10"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 -translate-x-[calc(100%+0.375rem)] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white sm:bottom-auto sm:left-4 sm:top-1/2 sm:h-auto sm:w-auto sm:-translate-x-0 sm:-translate-y-1/2 sm:bg-transparent sm:text-gray-400 sm:backdrop-blur-none sm:hover:bg-transparent"
               aria-label="Previous image"
             >
-              <ChevronLeft className="w-10 h-10" />
+              <ChevronLeft className="h-5 w-5 sm:h-10 sm:w-10" />
             </button>
           )}
 
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(1); }}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors z-10"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 translate-x-[0.375rem] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white sm:bottom-auto sm:left-auto sm:right-4 sm:top-1/2 sm:h-auto sm:w-auto sm:translate-x-0 sm:-translate-y-1/2 sm:bg-transparent sm:text-gray-400 sm:backdrop-blur-none sm:hover:bg-transparent"
               aria-label="Next image"
             >
-              <ChevronRight className="w-10 h-10" />
+              <ChevronRight className="h-5 w-5 sm:h-10 sm:w-10" />
             </button>
           )}
 
           <div
             ref={lightboxImageRef}
-            className={`relative max-h-[90vh] max-w-[90vw] touch-none select-none ${
+            className={`relative max-h-[80vh] max-w-[90vw] touch-none select-none sm:max-h-[90vh] ${
               lightboxZoomed ? "cursor-grab" : "cursor-zoom-in"
             }`}
             style={{ transformOrigin: "center center" }}
@@ -1233,7 +1340,9 @@ export default function ProductDetailPage() {
               src={activeImages[lightboxIndex]}
               alt={`${product.name} - ${color.name}`}
               crossOrigin="anonymous"
-              className="max-h-[90vh] max-w-[90vw] object-contain select-none"
+              className={`lightbox-image max-h-[80vh] max-w-[90vw] object-contain select-none sm:max-h-[90vh] ${
+                lightboxClosing ? "" : "anim-in"
+              }`}
               draggable={false}
             />
           </div>
@@ -1244,7 +1353,7 @@ export default function ProductDetailPage() {
               src={lightboxFade}
               alt={`${product.name} - ${color.name}`}
               crossOrigin="anonymous"
-              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[90vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none"
+              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[80vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none sm:max-h-[90vh]"
               style={{ transition: "opacity 350ms ease-out", opacity: 1 }}
               ref={(el) => {
                 if (el) {

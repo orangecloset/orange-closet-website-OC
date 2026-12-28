@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "./db.js";
 import type { Env } from "../env.js";
 
-export type StockKind = "sale" | "edit" | "create";
+export type StockKind = "sale" | "edit" | "create" | "return" | "delete" | "restore";
 
 export type StockChange = {
   colorName: string;
@@ -80,31 +80,52 @@ export function mergePreservedStock(
   const oldStock = flattenStock(oldColors);
   const oldColorList = Array.isArray(oldColors) ? oldColors : [];
   const incoming = Array.isArray(colors) ? colors : [];
-  const incomingKeys = new Set<string>();
+  const consumedOldKeys = new Set<string>();
 
-  const merged = incoming.map((color) => {
+  const merged = incoming.map((color, incomingIndex) => {
     if (!color || typeof color !== "object") return color;
     const c = color as StockColorJson;
     const colorName = readColorName(color);
 
+    const oldByName = (oldColorList as StockColorJson[]).find(
+      (oldColor) => readColorName(oldColor) === colorName
+    );
+    const oldByPosition = (oldColorList as StockColorJson[])[incomingIndex] as
+      | StockColorJson
+      | undefined;
+    const matchedOldColor = oldByName ?? oldByPosition;
     const sizes = Array.isArray(c.sizes)
       ? c.sizes
-      : (oldColorList as StockColorJson[]).find(
-          (oldColor) => readColorName(oldColor) === colorName
-        )?.sizes;
+      : matchedOldColor?.sizes;
 
     if (!Array.isArray(sizes)) return color;
 
+    const oldSizes = Array.isArray(matchedOldColor?.sizes)
+      ? matchedOldColor.sizes
+      : [];
+
     return {
       ...c,
-      sizes: sizes.map((s) => {
+      sizes: sizes.map((s, sizeIndex) => {
         if (!s || typeof s !== "object") return s;
-        const key = stockKey(colorName, readSize(s));
-        incomingKeys.add(key);
-        const prev = oldStock.get(key);
+        const sizeName = readSize(s);
+        const oldSizeByName = oldSizes.find(
+          (oldSize) => readSize(oldSize) === sizeName
+        );
+        const oldSizeByPosition = oldSizes[sizeIndex];
+        const matchedOldSize = oldSizeByName ?? oldSizeByPosition;
+        const oldSizeName = matchedOldSize ? readSize(matchedOldSize) : "";
+        const oldColorName = matchedOldColor
+          ? readColorName(matchedOldColor)
+          : "";
+        const oldKey = stockKey(oldColorName, oldSizeName);
+
+        const preservedStock = oldStock.get(oldKey);
+        if (preservedStock !== undefined) consumedOldKeys.add(oldKey);
         return {
           ...s,
-          stock: prev ?? Math.max(0, Math.floor(Number((s as { stock?: unknown }).stock) || 0)),
+          stock: preservedStock
+            ?? Math.max(0, Math.floor(Number((s as { stock?: unknown }).stock) || 0)),
         };
       }),
     };
@@ -112,7 +133,7 @@ export function mergePreservedStock(
 
   const removedInStock: string[] = [];
   for (const [key, stock] of oldStock) {
-    if (stock > 0 && !incomingKeys.has(key)) {
+    if (stock > 0 && !consumedOldKeys.has(key)) {
       const [colorName, size] = key.split("::");
       removedInStock.push(`${colorName} / ${size} (${stock} in stock)`);
     }
@@ -219,4 +240,48 @@ export async function logStockDiff(
 
 export async function resolveChangedBy(env: Env, userId: string | null): Promise<string | null> {
   return userLabel(env, userId);
+}
+
+export function buildProductLifecycleMovements(opts: {
+  productId: string;
+  productName: string;
+  colors: unknown;
+  kind: "delete" | "restore";
+  reason?: string | null;
+  changedBy?: string | null;
+}): MovementInput[] {
+  const stockMap = flattenStock(opts.colors);
+  const rows: MovementInput[] = [];
+
+  for (const [key, stock] of stockMap) {
+    if (stock <= 0) continue;
+    const [colorName, size] = key.split("::");
+    rows.push({
+      productId: opts.productId,
+      productName: opts.productName,
+      colorName: colorName ?? "",
+      size: size ?? "",
+      prevStock: opts.kind === "delete" ? stock : 0,
+      newStock: opts.kind === "delete" ? 0 : stock,
+      kind: opts.kind,
+      reason: opts.reason ?? null,
+      changedBy: opts.changedBy ?? null,
+    });
+  }
+
+  if (rows.length === 0) {
+    rows.push({
+      productId: opts.productId,
+      productName: opts.productName,
+      colorName: "—",
+      size: "—",
+      prevStock: 0,
+      newStock: 0,
+      kind: opts.kind,
+      reason: opts.reason ?? null,
+      changedBy: opts.changedBy ?? null,
+    });
+  }
+
+  return rows;
 }

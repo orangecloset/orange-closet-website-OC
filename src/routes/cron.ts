@@ -1,3 +1,4 @@
+import { and, isNotNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser } from "../lib/auth.js";
@@ -159,6 +160,18 @@ export async function runCloudinaryGC(env: Env, dryRun: boolean) {
     deletedCount: orphans.length,
     deleted: orphans.map((a) => a.public_id),
   };
+}
+
+const TRASH_RETENTION_DAYS = 30;
+
+export async function purgeExpiredDeletedProducts(env: Env): Promise<number> {
+  const cutoff = new Date(Date.now() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const db = getDb(env);
+  const deleted = await db
+    .delete(schema.products)
+    .where(and(isNotNull(schema.products.deletedAt), lt(schema.products.deletedAt, cutoff)))
+    .returning({ id: schema.products.id });
+  return deleted.length;
 }
 
 const app = new Hono<{ Bindings: Env }>();

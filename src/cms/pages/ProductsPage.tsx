@@ -1,21 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2, Search, Pencil, SwatchBook, ShoppingBag, Loader2, ListFilter, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2, Search, Pencil, SwatchBook, ShoppingBag, Loader2, ListFilter, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
+import { apiErrorMessage } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
-import { isNewProduct, type CmsProduct, type ProductStatus } from "../../data/store-types";
+import { usePersistentState } from "../lib/persistedState";
+import { isNewProduct, UNCATEGORIZED_CATEGORY, type CmsProduct, type ProductStatus } from "../../data/store-types";
 import { ActionMenu, Badge, Button, Checkbox, ConfirmDialog, Container, Header, Input, Label, MobileList, Select, Tabs } from "../components/ui";
 import { StockAdjustModal } from "../components/StockAdjustModal";
 import { formatDate } from "../lib/utils";
 
 const PAGE_SIZE = 30;
 const SEARCH_DEBOUNCE_MS = 350;
+const TRASH_RETENTION_DAYS = 30;
 
 const STATUS_FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "All" },
   { key: "active", label: "Active" },
   { key: "draft", label: "Draft" },
+  { key: "deleted", label: "Recently Deleted" },
 ];
 
 const AVAILABILITY_LABELS: Record<string, string> = {
@@ -45,7 +49,48 @@ function statusBadge(p: CmsProduct, isNew: boolean) {
   }
 }
 
-function EmptyProducts({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+function daysUntilPurge(deletedAt?: string | null): number | null {
+  if (!deletedAt) return null;
+  const ms = new Date(deletedAt).getTime() + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000 - Date.now();
+  return Math.max(0, Math.ceil(ms / (24 * 60 * 60 * 1000)));
+}
+
+function DeleteImpactPreview({ products }: { products: CmsProduct[] }) {
+  if (products.length === 0) return null;
+  const visible = products.slice(0, 3);
+  const remaining = products.length - visible.length;
+
+  return (
+    <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2.5">
+      <p className="text-xs font-medium text-[var(--fg-muted)]">
+        {products.length === 1 ? "Product" : `Selected (${products.length})`}
+      </p>
+      <ul className="mt-1.5 flex flex-col gap-1">
+        {visible.map((p) => (
+          <li key={p.id} className="flex items-baseline justify-between gap-3 text-[13px]">
+            <span className="min-w-0 truncate text-[var(--fg-base)]" title={p.name}>
+              {p.name}
+            </span>
+            <span
+              className="shrink-0 tabular-nums text-[var(--fg-muted)]"
+              title={`${totalStock(p)} unit(s) in stock`}
+            >
+              {totalStock(p)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {remaining > 0 && (
+        <p className="mt-1 text-xs text-[var(--fg-muted)]">+{remaining} more</p>
+      )}
+    </div>
+  );
+}
+
+function EmptyProducts({ filtered, isDeletedView, onClear }: { filtered: boolean; isDeletedView?: boolean; onClear: () => void }) {
+  if (isDeletedView && !filtered) {
+    return <p className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">No recently deleted products.</p>;
+  }
   if (!filtered) {
     return <p className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">No products found.</p>;
   }
@@ -60,18 +105,18 @@ function EmptyProducts({ filtered, onClear }: { filtered: boolean; onClear: () =
 }
 
 export default function ProductsPage() {
-  const { types, settings, deleteProduct, bulkDeleteProducts, bulkUpdateStatus } = useCms();
+  const { types, settings, deleteProduct, restoreProduct, bulkDeleteProducts, bulkRestoreProducts, bulkUpdateStatus } = useCms();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistentState("products:page", 1);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [availabilityFilter, setAvailabilityFilter] = useState("all");
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = usePersistentState<string>("products:type", "all");
+  const [categoryFilter, setCategoryFilter] = usePersistentState<string>("products:category", "all");
+  const [statusFilter, setStatusFilter] = usePersistentState("products:status", "all");
+  const [availabilityFilter, setAvailabilityFilter] = usePersistentState("products:availability", "all");
+  const [filtersOpen, setFiltersOpen] = usePersistentState("products:filters-open", false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
@@ -82,21 +127,22 @@ export default function ProductsPage() {
   const suggestions = suggestionsQuery.data?.data ?? [];
 
   useEffect(() => {
-    setCategoryFilter("all");
-    setPage(1);
-  }, [typeFilter]);
-
-  useEffect(() => {
     if (!filtersOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setFiltersOpen(false);
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [filtersOpen]);
+  }, [filtersOpen, setFiltersOpen]);
 
   const categoryOptions = useMemo(
-    () => (typeFilter === "all" ? [] : types.find((t) => t.slug === typeFilter)?.categories ?? []),
+    () => {
+      if (typeFilter === "all") return [];
+      const categories = types.find((t) => t.slug === typeFilter)?.categories ?? [];
+      return categories.some((category) => category.slug === UNCATEGORIZED_CATEGORY.slug)
+        ? categories
+        : [...categories, UNCATEGORIZED_CATEGORY];
+    },
     [types, typeFilter]
   );
 
@@ -113,18 +159,20 @@ export default function ProductsPage() {
   const totalItems = productsQuery.data?.totalItems ?? 0;
   const totalPages = productsQuery.data?.totalPages ?? 1;
   const loading = productsQuery.isPending;
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Selection is kept as a map so products chosen from search across pages
+  // stay selected even when the visible list or search query changes.
+  const [selectedProducts, setSelectedProducts] = useState<Map<string, CmsProduct>>(() => new Map());
+  const selectedIds = useMemo(() => new Set(selectedProducts.keys()), [selectedProducts]);
 
-  useEffect(() => {
-    const currentIds = new Set(items.map((p) => p.id));
-    setSelectedIds((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (currentIds.has(id)) next.add(id);
-      }
-      return next.size === prev.size ? prev : next;
+  const clearSelection = () => setSelectedProducts(new Map());
+
+  const deselectIds = (ids: Iterable<string>) => {
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      for (const id of ids) next.delete(id);
+      return next;
     });
-  }, [items]);
+  };
 
   const reload = invalidateProducts;
 
@@ -171,39 +219,72 @@ export default function ProductsPage() {
     });
   }
   const activeFilterCount = activeChips.length;
-  const hasActiveFilters = activeFilterCount > 0 || statusFilter !== "all";
+  // Tabs are views, not filters; only the filter controls count here so an
+  // empty Draft/Recently Deleted tab doesn't show a "Clear filters" action.
+  const hasActiveFilters = activeFilterCount > 0;
 
   const allPageSelected = pageItems.length > 0 && pageItems.every((p) => selectedIds.has(p.id));
 
   const toggleSelectAll = () => {
-    if (allPageSelected) {
-      setSelectedIds((prev) => { const next = new Set(prev); pageItems.forEach((p) => next.delete(p.id)); return next; });
-    } else {
-      setSelectedIds((prev) => { const next = new Set(prev); pageItems.forEach((p) => next.add(p.id)); return next; });
-    }
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      if (allPageSelected) {
+        pageItems.forEach((p) => next.delete(p.id));
+      } else {
+        pageItems.forEach((p) => next.set(p.id, p));
+      }
+      return next;
+    });
   };
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const toggleSelect = (product: CmsProduct) => {
+    setSelectedProducts((prev) => {
+      const next = new Map(prev);
+      if (next.has(product.id)) next.delete(product.id);
+      else next.set(product.id, product);
+      return next;
+    });
   };
 
   const openStocks = (product: CmsProduct) => {
     setStocksTarget(product);
   };
 
+  const isDeletedView = statusFilter === "deleted";
+
   const handleBulkAction = async () => {
     if (!bulkAction) return;
-    const ids = Array.from(selectedIds);
+    const ids = Array.from(selectedProducts.keys());
     if (bulkAction === "delete") {
       setConfirmBulkDelete(true);
+    } else if (bulkAction === "restore") {
+      try {
+        await bulkRestoreProducts(ids);
+        showToast(`Restored ${ids.length} product(s).`);
+        clearSelection();
+        setBulkAction(null);
+        reload();
+      } catch (err) {
+        showToast(apiErrorMessage(err, "Couldn't restore the selected products. Please try again."), false, "error");
+      }
     } else if (bulkAction === "status") {
       await bulkUpdateStatus(ids, bulkStatusTarget);
       showToast(`Status updated for ${ids.length} product(s).`);
-      setSelectedIds(new Set());
+      clearSelection();
       setBulkAction(null);
       reload();
     }
   };
+
+  const singleDeleteProduct = useMemo(
+    () => (deleteTarget ? selectedProducts.get(deleteTarget) ?? pageItems.find((p) => p.id === deleteTarget) ?? null : null),
+    [deleteTarget, pageItems, selectedProducts]
+  );
+
+  const bulkDeleteProductsList = useMemo(
+    () => Array.from(selectedProducts.values()),
+    [selectedProducts]
+  );
 
   return (
     <div className="flex flex-col gap-y-3">
@@ -225,7 +306,7 @@ export default function ProductsPage() {
           <div className="flex flex-col gap-3 px-4 pt-2 pb-4 sm:px-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1 overflow-x-auto sm:overflow-visible">
-                <Tabs items={STATUS_FILTERS} active={statusFilter} onChange={(key) => { setStatusFilter(key); setPage(1); }} />
+                <Tabs items={STATUS_FILTERS} active={statusFilter} onChange={(key) => { setStatusFilter(key); setBulkAction(null); clearSelection(); setPage(1); }} />
               </div>
               <Button
                 variant="secondary"
@@ -263,32 +344,43 @@ export default function ProductsPage() {
                     suggestions.map((p) => {
                       const thumb = p.colors[0]?.images[0];
                       return (
-                        <button
+                        <div
                           key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setQuery("");
-                            navigate(`/cms-admin/products/${p.id}/edit`);
-                          }}
-                          className="flex w-full items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
+                          className="flex items-center border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
                         >
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt=""
-                              className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
+                          {!isDeletedView && (
+                            <Checkbox
+                              checked={selectedIds.has(p.id)}
+                              onChange={() => toggleSelect(p)}
+                              ariaLabel={`Select ${p.name}`}
+                              className="shrink-0 py-2 pl-3"
                             />
-                          ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
-                              <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
-                            </div>
                           )}
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
-                            <span className="block truncate text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {p.price}</span>
-                          </span>
-                          {statusBadge(p, isNewProduct(p, settings.newArrivalDays))}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuery("");
+                              navigate(`/cms-admin/products/${p.id}/edit`);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
+                          >
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt=""
+                                className="h-9 w-9 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
+                              />
+                            ) : (
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[var(--bg-subtle)]">
+                                <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
+                              </div>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium text-[var(--fg-base)]">{p.name}</span>
+                              <span className="block truncate text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {p.price}</span>
+                            </span>
+                          </button>
+                        </div>
                       );
                     })
                   ) : (
@@ -386,21 +478,34 @@ export default function ProductsPage() {
           ) : null}
         </div>
 
+        {isDeletedView && (
+          <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2.5 text-xs text-[var(--fg-muted)] sm:px-6">
+            Products in Recently Deleted are hidden from your store and permanently removed after {TRASH_RETENTION_DAYS} days.
+          </div>
+        )}
+
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 sm:px-6">
             <span className="text-sm text-[var(--fg-muted)]">{selectedIds.size} selected</span>
             <Select value={bulkAction ?? ""} onChange={(e) => setBulkAction(e.target.value || null)} className="w-36">
               <option value="">Bulk action...</option>
-              <option value="status">Change status</option>
-              <option value="delete">Delete</option>
+              {isDeletedView ? (
+                <option value="restore">Restore</option>
+              ) : (
+                <>
+                  <option value="status">Change status</option>
+                  <option value="delete">Delete selected</option>
+                </>
+              )}
             </Select>
-            {bulkAction === "status" && (
+            {!isDeletedView && bulkAction === "status" && (
               <Select value={bulkStatusTarget} onChange={(e) => setBulkStatusTarget(e.target.value as ProductStatus)} className="w-32">
                 <option value="active">Active</option>
                 <option value="draft">Draft</option>
               </Select>
             )}
-            <Button variant="secondary" size="small" disabled={!bulkAction || (bulkAction === "delete" && confirmBulkDelete)} onClick={handleBulkAction}>Apply</Button>
+            <Button variant="secondary" size="small" disabled={!bulkAction} onClick={handleBulkAction}>Apply</Button>
+            <Button variant="ghost" size="small" onClick={() => { clearSelection(); setBulkAction(null); }}>Clear</Button>
           </div>
         )}
 
@@ -414,7 +519,7 @@ export default function ProductsPage() {
                 <th className="w-28 px-3 py-2.5 font-medium">Price</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Availability</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Stocks</th>
-                <th className="w-28 px-3 py-2.5 font-medium">Updated</th>
+                <th className="w-28 px-3 py-2.5 font-medium">{isDeletedView ? "Deleted" : "Updated"}</th>
                 <th className="w-16 px-3 py-2.5 text-right font-medium">Actions</th>
               </tr>
             </thead>
@@ -429,19 +534,34 @@ export default function ProductsPage() {
               {!loading && pageItems.length === 0 && (
                 <tr>
                   <td colSpan={8}>
-                    <EmptyProducts filtered={hasActiveFilters} onClear={clearAllFilters} />
+                    <EmptyProducts filtered={hasActiveFilters} isDeletedView={isDeletedView} onClear={clearAllFilters} />
                   </td>
                 </tr>
               )}
               {pageItems.map((p) => {
+                const daysLeft = daysUntilPurge(p.deletedAt);
+                const handleRestore = async () => {
+                  try {
+                    await restoreProduct(p.id);
+                    deselectIds([p.id]);
+                    showToast("Product restored.");
+                    reload();
+                  } catch (err) {
+                    showToast(apiErrorMessage(err, "Couldn't restore the product. Please try again."), false, "error");
+                  }
+                };
                 return (
                   <tr key={p.id} className={`border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)] ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}>
-                    <td className="w-10 px-3 py-3"><Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p.id)} /></td>
+                    <td className="w-10 px-3 py-3"><Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} /></td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-3">
                         <img src={p.colors[0]?.images[0]} alt="" className="h-10 w-10 shrink-0 rounded object-cover bg-[var(--bg-subtle)]" />
                         <div className="min-w-0 flex-1">
-                          <Link to={`/cms-admin/products/${p.id}/edit`} className="block truncate text-sm text-[var(--fg-base)] hover:underline" title={p.name}>{p.name}</Link>
+                          {isDeletedView ? (
+                            <span className="block truncate text-sm text-[var(--fg-base)]" title={p.name}>{p.name}</span>
+                          ) : (
+                            <Link to={`/cms-admin/products/${p.id}/edit`} className="block truncate text-sm text-[var(--fg-base)] hover:underline" title={p.name}>{p.name}</Link>
+                          )}
                           <p className="truncate text-xs text-[var(--fg-muted)]" title={p.brand ?? "Store"}>{p.brand ?? "Store"}</p>
                         </div>
                       </div>
@@ -453,25 +573,44 @@ export default function ProductsPage() {
                       {p.compareAtPrice && (<span className="mr-1 text-xs text-[var(--fg-muted)] line-through">{p.compareAtPrice}</span>)}
                       {p.price}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3">{statusBadge(p, isNewProduct(p, settings.newArrivalDays))}</td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      <button
-                        type="button"
-                        onClick={() => openStocks(p)}
-                        aria-label={`Adjust stock for ${p.name}`}
-                        className="relative inline-flex h-[30px] w-20 shrink-0 items-center justify-center rounded-md bg-[var(--button-neutral)] text-[13px] font-medium text-[var(--fg-base)] shadow-[var(--buttons-neutral)] outline-none transition-colors hover:bg-[var(--button-neutral-hover)] active:bg-[var(--button-neutral-pressed)]"
-                      >
-                        <SwatchBook className="absolute left-2 h-4 w-4 shrink-0" />
-                        {totalStock(p)}
-                      </button>
+                      {isDeletedView ? (
+                        <Badge color="red">{daysLeft !== null ? `${daysLeft}d left` : "Deleted"}</Badge>
+                      ) : (
+                        statusBadge(p, isNewProduct(p, settings.newArrivalDays))
+                      )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-[13px] text-[var(--fg-muted)]">{formatDate(p.updatedAt)}</td>
+                    <td className="whitespace-nowrap px-3 py-3">
+                      {isDeletedView ? (
+                        <span className="text-[13px] text-[var(--fg-muted)]">{totalStock(p)}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openStocks(p)}
+                          aria-label={`Adjust stock for ${p.name}`}
+                          className="relative inline-flex h-[30px] w-20 shrink-0 items-center justify-center rounded-md bg-[var(--button-neutral)] text-[13px] font-medium text-[var(--fg-base)] shadow-[var(--buttons-neutral)] outline-none transition-colors hover:bg-[var(--button-neutral-hover)] active:bg-[var(--button-neutral-pressed)]"
+                        >
+                          <SwatchBook className="absolute left-2 h-4 w-4 shrink-0" />
+                          {totalStock(p)}
+                        </button>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-[13px] text-[var(--fg-muted)]">
+                      {formatDate(isDeletedView && p.deletedAt ? p.deletedAt : p.updatedAt)}
+                    </td>
                     <td className="px-3 py-3 text-right">
-                      <ActionMenu items={[
-                        { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
-                        { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
-                        { label: "Delete", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => setDeleteTarget(p.id) },
-                      ]} />
+                      {isDeletedView ? (
+                        <Button variant="secondary" size="small" onClick={handleRestore}>
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Restore
+                        </Button>
+                      ) : (
+                        <ActionMenu items={[
+                          { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
+                          { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
+                          { label: "Delete", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => setDeleteTarget(p.id) },
+                        ]} />
+                      )}
                     </td>
                   </tr>
                 );
@@ -487,7 +626,7 @@ export default function ProductsPage() {
             </div>
           )}
           {!loading && pageItems.length === 0 && (
-            <EmptyProducts filtered={hasActiveFilters} onClear={clearAllFilters} />
+            <EmptyProducts filtered={hasActiveFilters} isDeletedView={isDeletedView} onClear={clearAllFilters} />
           )}
           {!loading && pageItems.length > 0 && (
             <div className="flex items-center justify-between px-4 py-2.5">
@@ -497,13 +636,24 @@ export default function ProductsPage() {
           )}
           {pageItems.map((p) => {
             const thumb = p.colors[0]?.images[0];
+            const daysLeft = daysUntilPurge(p.deletedAt);
+            const handleRestore = async () => {
+              try {
+                await restoreProduct(p.id);
+                deselectIds([p.id]);
+                showToast("Product restored.");
+                reload();
+              } catch (err) {
+                showToast(apiErrorMessage(err, "Couldn't restore the product. Please try again."), false, "error");
+              }
+            };
             return (
               <div
                 key={p.id}
                 className={`flex flex-col gap-2.5 p-4 transition-colors ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}
               >
                 <div className="flex items-start gap-3">
-                  <Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p.id)} className="mt-0.5" />
+                  <Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} className="mt-0.5" />
                   {thumb ? (
                     <img src={thumb} alt="" className="h-14 w-14 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]" />
                   ) : (
@@ -512,9 +662,15 @@ export default function ProductsPage() {
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <Link to={`/cms-admin/products/${p.id}/edit`} className="block truncate text-sm font-medium text-[var(--fg-base)]">
-                      {p.name}
-                    </Link>
+                    {isDeletedView ? (
+                      <span className="block truncate text-sm font-medium text-[var(--fg-base)]">
+                        {p.name}
+                      </span>
+                    ) : (
+                      <Link to={`/cms-admin/products/${p.id}/edit`} className="block truncate text-sm font-medium text-[var(--fg-base)]">
+                        {p.name}
+                      </Link>
+                    )}
                     <p className="truncate text-xs text-[var(--fg-muted)]">
                       {p.brand ?? "Store"} · {typeLabel(p.type)}
                     </p>
@@ -523,25 +679,42 @@ export default function ProductsPage() {
                         {p.compareAtPrice && (<span className="mr-1 text-xs text-[var(--fg-muted)] line-through">{p.compareAtPrice}</span>)}
                         {p.price}
                       </span>
-                      {statusBadge(p, isNewProduct(p, settings.newArrivalDays))}
+                      {isDeletedView ? (
+                        <Badge color="red">{daysLeft !== null ? `${daysLeft}d left` : "Deleted"}</Badge>
+                      ) : (
+                        statusBadge(p, isNewProduct(p, settings.newArrivalDays))
+                      )}
                     </div>
                   </div>
-                  <ActionMenu items={[
-                    { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
-                    { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
-                    { label: "Delete", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => setDeleteTarget(p.id) },
-                  ]} />
+                  {!isDeletedView && (
+                    <ActionMenu items={[
+                      { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
+                      { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
+                      { label: "Delete", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => setDeleteTarget(p.id) },
+                    ]} />
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openStocks(p)}
-                    className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-[var(--button-neutral)] px-3 text-[13px] font-medium text-[var(--fg-base)] shadow-[var(--buttons-neutral)] outline-none transition-colors hover:bg-[var(--button-neutral-hover)] active:bg-[var(--button-neutral-pressed)]"
-                  >
-                    <SwatchBook className="h-4 w-4 shrink-0" />
-                    {totalStock(p)} in stock
-                  </button>
-                  <span className="text-xs text-[var(--fg-muted)]">Updated {formatDate(p.updatedAt)}</span>
+                  {isDeletedView ? (
+                    <Button variant="secondary" size="small" onClick={handleRestore}>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Restore
+                    </Button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openStocks(p)}
+                      className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-[var(--button-neutral)] px-3 text-[13px] font-medium text-[var(--fg-base)] shadow-[var(--buttons-neutral)] outline-none transition-colors hover:bg-[var(--button-neutral-hover)] active:bg-[var(--button-neutral-pressed)]"
+                    >
+                      <SwatchBook className="h-4 w-4 shrink-0" />
+                      {totalStock(p)} in stock
+                    </button>
+                  )}
+                  <span className="text-xs text-[var(--fg-muted)]">
+                    {isDeletedView && p.deletedAt
+                      ? `Deleted ${formatDate(p.deletedAt)}`
+                      : `Updated ${formatDate(p.updatedAt)}`}
+                  </span>
                 </div>
               </div>
             );
@@ -579,7 +752,29 @@ export default function ProductsPage() {
         </div>
       </Container>
 
-      <ConfirmDialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} onConfirm={async () => { const id = deleteTarget; if (!id) return; setDeleteTarget(null); try { await deleteProduct(id); showToast("Product deleted."); reload(); } catch { showToast("Couldn't delete the product. Please try again."); } }} title="Delete product" description="This permanently removes the product from the CMS. This cannot be undone." confirmLabel="Delete" />
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          const id = deleteTarget;
+          if (!id) return;
+          setDeleteTarget(null);
+          try {
+            await deleteProduct(id);
+            deselectIds([id]);
+            showToast("Product moved to Recently Deleted.");
+            reload();
+          } catch (err) {
+            showToast(apiErrorMessage(err, "Couldn't delete the product. Please try again."), false, "error");
+          }
+        }}
+        title="Delete product"
+        description={`This moves the product to Recently Deleted. It will be permanently removed after ${TRASH_RETENTION_DAYS} days.`}
+        confirmLabel="Delete"
+        confirmKeyword="DELETE"
+      >
+        {singleDeleteProduct && <DeleteImpactPreview products={[singleDeleteProduct]} />}
+      </ConfirmDialog>
 
       <StockAdjustModal
         product={stocksTarget}
@@ -588,7 +783,29 @@ export default function ProductsPage() {
         onSaved={() => reload()}
       />
 
-      <ConfirmDialog open={confirmBulkDelete} onClose={() => setConfirmBulkDelete(false)} onConfirm={async () => { const n = selectedIds.size; await bulkDeleteProducts(Array.from(selectedIds)); setSelectedIds(new Set()); setBulkAction(null); setConfirmBulkDelete(false); showToast(`${n} product(s) deleted.`); reload(); }} title={`Delete ${selectedIds.size} product(s)`} description="This permanently removes the selected products. This cannot be undone." confirmLabel="Delete All" />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onClose={() => setConfirmBulkDelete(false)}
+        onConfirm={async () => {
+          const ids = Array.from(selectedProducts.keys());
+          setConfirmBulkDelete(false);
+          try {
+            await bulkDeleteProducts(ids);
+            clearSelection();
+            setBulkAction(null);
+            showToast(`${ids.length} product(s) moved to Recently Deleted.`);
+            reload();
+          } catch (err) {
+            showToast(apiErrorMessage(err, "Couldn't delete the selected products. Please try again."), false, "error");
+          }
+        }}
+        title={`Delete ${selectedIds.size} product(s)`}
+        description={`This moves the selected products to Recently Deleted. They will be permanently removed after ${TRASH_RETENTION_DAYS} days.`}
+        confirmLabel="Delete All"
+        confirmKeyword="DELETE"
+      >
+        <DeleteImpactPreview products={bulkDeleteProductsList} />
+      </ConfirmDialog>
     </div>
   );
 }

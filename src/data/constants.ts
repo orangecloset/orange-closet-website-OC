@@ -56,6 +56,35 @@ export const getCategoryLabel = (type: ProductType, category: string): string | 
 export const colorStock = (color: ProductColor): number =>
   (color.sizes ?? []).reduce((sum, vs) => sum + vs.stock, 0);
 
+/**
+ * Whether a color needs the customer to pick a size.
+ * A lone "One Size" entry is the placeholder used for products sold without sizes.
+ */
+export const hasSizeSelector = (
+  color: Pick<ProductColor, "sizes"> | undefined
+): boolean => {
+  const sizes = color?.sizes ?? [];
+  if (sizes.length === 0) return false;
+  return !(sizes.length === 1 && sizes[0].size === "One Size");
+};
+
+export const variantImages = (
+  color: Pick<ProductColor, "images" | "sizes"> | undefined,
+  size?: string | null
+): string[] => {
+  if (!color) return [];
+  const sizeImages = size
+    ? color.sizes?.find((vs) => vs.size === size)?.images?.filter((src) => src.trim())
+    : undefined;
+  if (sizeImages && sizeImages.length > 0) return sizeImages;
+  return color.images ?? [];
+};
+
+export const variantImage = (
+  color: Pick<ProductColor, "images" | "sizes"> | undefined,
+  size?: string | null
+): string | undefined => variantImages(color, size).find((src) => src.trim());
+
 export const primaryColor = (p: Product): ProductColor =>
   p.colors.find((c) => colorStock(c) > 0) ?? p.colors[0];
 

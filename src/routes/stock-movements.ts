@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, ilike, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { isAuthorized } from "../lib/auth.js";
 import type { Env } from "../env.js";
@@ -50,7 +50,14 @@ app.get("/", async (c) => {
       ilike(schema.stockMovements.productName, `%${search.replace(/[%_]/g, "\\$&")}%`)
     );
   }
-  if (kind === "sale" || kind === "edit" || kind === "create") {
+  if (
+    kind === "sale" ||
+    kind === "edit" ||
+    kind === "create" ||
+    kind === "return" ||
+    kind === "delete" ||
+    kind === "restore"
+  ) {
     conditions.push(eq(schema.stockMovements.kind, kind));
   }
   if (fromDate) {
@@ -105,11 +112,13 @@ app.get("/stats", async (c) => {
       productsWithStock: sql<number>`(count(*) filter (where ${stockTotal} > 0))::int`,
       soldOut: sql<number>`(count(*) filter (where ${stockTotal} <= 0))::int`,
     })
-    .from(schema.products);
+    .from(schema.products)
+    .where(isNull(schema.products.deletedAt));
 
   const productRows = await db
     .select({ price: schema.products.price, stock: stockTotal })
-    .from(schema.products);
+    .from(schema.products)
+    .where(isNull(schema.products.deletedAt));
 
   let totalValue = 0;
   for (const p of productRows) {

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import DOMPurify from "dompurify";
+import { normalizeRichHtml } from "../../lib/richText";
 
 const ALLOWED_TAGS = [
   "p",
@@ -37,7 +38,7 @@ const ALLOWED_ATTR = ["href", "title", "target", "rel", "colspan", "rowspan"];
 
 export default function RichText({ html, className = "rich-content" }: { html: string; className?: string }) {
   const clean = useMemo(
-    () => DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR }),
+    () => normalizeRichHtml(DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR })),
     [html]
   );
   return <div className={className} dangerouslySetInnerHTML={{ __html: clean }} />;

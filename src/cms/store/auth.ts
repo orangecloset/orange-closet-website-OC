@@ -1,4 +1,5 @@
 import { neonAuthEnabled, neonAuthBaseUrl, authClient } from "../lib/neonAuth";
+import { clearPersistedCmsState } from "../lib/persistedState";
 
 const AUTH_KEY = "orange-cms-auth";
 
@@ -90,5 +91,6 @@ export function isAuthenticated(): boolean {
 
 export function logout(): void {
   sessionStorage.removeItem(AUTH_KEY);
+  clearPersistedCmsState();
   void authClient.signOut();
 }

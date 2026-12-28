@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GripVertical, Plus, SwatchBook, X } from "lucide-react";
-import { arrayMove } from "@dnd-kit/sortable";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import { apiErrorMessage } from "../lib/api";
-import type { CmsProduct, ProductStatus } from "../../data/store-types";
+import { UNCATEGORIZED_CATEGORY, type CmsProduct, type ProductStatus } from "../../data/store-types";
 import { colorSwatchCss } from "../../data/products";
 import { Button, Container, Header, Input, Label, Select, Switch, Tabs } from "./ui";
 import { UploadButton } from "./UploadButton";
@@ -14,6 +21,7 @@ import { StockAdjustModal } from "./StockAdjustModal";
 import { SortableList, DndContainer, SortableItems, DragHandle } from "./SortableList";
 import { RichTextEditor } from "./RichTextEditor";
 import { isEmptyHtml } from "../../lib/richText";
+import { lockBodyScroll } from "../../lib/scroll-lock";
 
 function normalizeHex(value: string): string {
   const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(value.trim());
@@ -30,7 +38,9 @@ type ColorInput = {
   name: string;
   hexes: string[];
   images: string[];
+  sizes: string[];
   stockBySize: Record<string, string>;
+  sizeImages: Record<string, string[]>;
 };
 
 const MAX_STOCK = 500_000;
@@ -54,6 +64,10 @@ function defaultStockBySize(sizes: string[]): Record<string, string> {
   return stockBySize;
 }
 
+function sameImages(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((img, i) => img === b[i]);
+}
+
 function duplicateKeys(values: string[]): Set<string> {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
@@ -63,6 +77,153 @@ function duplicateKeys(values: string[]): Set<string> {
     else seen.add(key);
   });
   return duplicates;
+}
+
+function SizeChip({
+  size,
+  duplicate,
+  onRemove,
+}: {
+  size: string;
+  duplicate: boolean;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: size });
+
+  return (
+    <span
+      ref={setNodeRef}
+      style={{
+        transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+        transition,
+      }}
+      className={`inline-flex items-center gap-1 rounded-full border bg-[var(--bg-subtle)] py-1 pl-1 pr-1.5 text-sm font-medium text-[var(--fg-base)] ${
+        duplicate ? "border-[var(--tag-red-text)]" : "border-[var(--border-subtle)]"
+      } ${isDragging ? "relative z-10 shadow-sm" : ""}`}
+    >
+      <span
+        className="cursor-grab touch-none text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder size ${size}`}
+      >
+        <GripVertical className="h-3 w-3" />
+      </span>
+      {size}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove size ${size}`}
+        className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </span>
+  );
+}
+
+function SizeChips({
+  sizes,
+  duplicates,
+  onReorder,
+  onRemove,
+}: {
+  sizes: string[];
+  duplicates: Set<string>;
+  onReorder: (sizes: string[]) => void;
+  onRemove: (size: string) => void;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={({ active, over }) => {
+        if (!over || active.id === over.id) return;
+        onReorder(arrayMove(sizes, sizes.indexOf(String(active.id)), sizes.indexOf(String(over.id))));
+      }}
+    >
+      <SortableContext items={sizes} strategy={rectSortingStrategy}>
+        <div className="flex flex-wrap items-center gap-2">
+          {sizes.map((size) => (
+            <SizeChip
+              key={size}
+              size={size}
+              duplicate={duplicates.has(size.trim().toLowerCase())}
+              onRemove={() => onRemove(size)}
+            />
+          ))}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function PhotoList({
+  images,
+  name,
+  onReorder,
+  onRemove,
+  onPreview,
+}: {
+  images: string[];
+  name: string;
+  onReorder: (images: string[]) => void;
+  onRemove: (imageIndex: number) => void;
+  onPreview: (url: string) => void;
+}) {
+  return (
+    <DndContainer
+      onDragEnd={(_activeId, _overId, activeData, overData) => {
+        if (activeData?.kind !== "image" || overData?.kind !== "image") return;
+        const oldIndex = Number(activeData.imageIndex);
+        const newIndex = Number(overData.imageIndex);
+        if (Number.isNaN(oldIndex) || Number.isNaN(newIndex)) return;
+        onReorder(arrayMove(images, oldIndex, newIndex));
+      }}
+    >
+      <SortableItems
+        items={images}
+        keyExtractor={(img) => `img-${name}-${img}`}
+        getItemData={(_img, imageIndex) => ({ kind: "image", imageIndex })}
+        renderItem={(img, imgIdx, dragHandleProps) => (
+          <div className="flex items-center gap-2">
+            <DragHandle handleProps={dragHandleProps} />
+            <button
+              type="button"
+              onClick={() => onPreview(img)}
+              title="Click to preview"
+              aria-label={`Preview ${name} image ${imgIdx + 1}`}
+              className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+            >
+              <img
+                src={img}
+                alt=""
+                className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
+              />
+            </button>
+            <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
+              {imgIdx === 0 ? "Main" : `Image ${imgIdx + 1}`}
+            </span>
+            <div className="flex-1" />
+            <Button
+              variant="ghost"
+              size="small"
+              type="button"
+              onClick={() => onRemove(imgIdx)}
+              aria-label={`Remove ${name} image ${imgIdx + 1}`}
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          </div>
+        )}
+      />
+    </DndContainer>
+  );
 }
 
 export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
@@ -85,31 +246,64 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
     ...(editing?.sections ?? []).map((s, i) => ({ id: `sec-${Date.now()}-${i}`, title: s.title, body: s.body })),
   ]);
   const [sectionsOpen, setSectionsOpen] = useState(editing?.sectionsOpen ?? true);
-  const [sizes, setSizes] = useState<string[]>(editing?.sizes ?? []);
-  const [newSize, setNewSize] = useState("");
+  const [sizeDrafts, setSizeDrafts] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<ProductStatus>(editing?.status ?? "active");
   const [activeTab, setActiveTab] = useState("general");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [uploadTaskCount, setUploadTaskCount] = useState(0);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [stockProduct, setStockProduct] = useState<CmsProduct | null>(editing ?? null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [ownSizes, setOwnSizes] = useState<Set<string>>(() => new Set());
+
+  const handleUploadBusyChange = useCallback((busy: boolean) => {
+    setUploadTaskCount((count) => Math.max(0, count + (busy ? 1 : -1)));
+  }, []);
 
   const [colors, setColors] = useState<ColorInput[]>(
     editing?.colors.length
       ? editing.colors.map((c) => {
           const stockBySize: Record<string, string> = {};
-          (c.sizes ?? []).forEach((vs) => {
+          const sizeImages: Record<string, string[]> = {};
+          const rawSizes = c.sizes ?? [];
+          const colorSizes: string[] = [];
+          rawSizes.forEach((vs) => {
             const stock = Number(vs.stock);
             stockBySize[vs.size] =
               Number.isFinite(stock) && stock !== 0 ? String(stock) : "";
+            const variantImages = (vs.images ?? []).filter((img) => img.trim());
+            const colourImages = c.images.filter((img) => img.trim());
+            if (variantImages.length > 0 && !sameImages(variantImages, colourImages)) {
+              sizeImages[vs.size] = variantImages;
+            }
+            const implicitOneSize = rawSizes.length === 1 && vs.size === "One Size";
+            if (!implicitOneSize && vs.size.trim()) colorSizes.push(vs.size);
           });
           const hexes =
             c.hexes && c.hexes.length > 0 ? [...c.hexes] : [c.hex];
           const images = c.images.filter((img) => img.trim());
-          return { id: makeColorId(), name: c.name, hexes, images: images.length > 0 ? images : [""], stockBySize };
+          return {
+            id: makeColorId(),
+            name: c.name,
+            hexes,
+            images: images.length > 0 ? images : [""],
+            sizes: colorSizes,
+            stockBySize,
+            sizeImages,
+          };
         })
-      : [{ id: makeColorId(), name: "Default", hexes: ["#e5e7eb"], images: [""], stockBySize: defaultStockBySize([]) }]
+      : [
+          {
+            id: makeColorId(),
+            name: "Default",
+            hexes: ["#e5e7eb"],
+            images: [""],
+            sizes: [],
+            stockBySize: defaultStockBySize([]),
+            sizeImages: {},
+          },
+        ]
   );
 
   useEffect(() => {
@@ -117,11 +311,10 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setPreviewImage(null);
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockBodyScroll();
     window.addEventListener("keydown", handleKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       window.removeEventListener("keydown", handleKey);
     };
   }, [previewImage]);
@@ -129,37 +322,43 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
   const typeInfo = types.find((t) => t.slug === type);
   const categories = useMemo(() => typeInfo?.categories ?? [], [typeInfo]);
   const isEditing = Boolean(editing);
-  const hasSizes = sizes.length > 0;
 
   const colorNameKeys = colors.map((c, i) =>
     (c.name.trim() || (i === 0 ? "Default" : `Color ${i + 1}`)).toLowerCase()
   );
   const duplicateColorNames = duplicateKeys(colorNameKeys);
-  const duplicateSizes = duplicateKeys(sizes);
-  const newSizeKey = newSize.trim().toLowerCase();
-  const newSizeExists =
-    newSizeKey !== "" && sizes.some((s) => s.trim().toLowerCase() === newSizeKey);
+  const hasDuplicateColorSizes = colors.some((c) => duplicateKeys(c.sizes).size > 0);
 
   const stockGroups = useMemo(() => {
-    const savedKeys = isEditing
-      ? new Set(
-          (editing?.colors ?? []).flatMap((color) =>
-            (color.sizes ?? []).map((variant) => `${color.name}::${variant.size}`)
-          )
-        )
-      : null;
-
     return colors.map((color, index) => ({
       name: color.name || `Color ${index + 1}`,
       hexes: color.hexes.map(normalizeHex),
       colorIndex: index,
-      rows: (hasSizes ? sizes : ["One Size"]).map((size) => ({
-        size,
-        value: color.stockBySize[size] ?? "",
-        editable: !savedKeys || !savedKeys.has(`${color.name}::${size}`),
-      })),
+      rows: (color.sizes.length > 0 ? color.sizes : ["One Size"]).map((size, sizeIndex) => {
+        if (!isEditing) {
+          return { size, value: color.stockBySize[size] ?? "", editable: true };
+        }
+        const oldByName = (editing?.colors ?? []).find(
+          (oldColor) => oldColor.name === color.name
+        );
+        const oldByPosition = (editing?.colors ?? [])[index];
+        const oldColor = oldByName ?? oldByPosition;
+        const oldVariant =
+          (oldColor?.sizes ?? []).find((variant) => variant.size === size)
+          ?? (oldColor?.sizes ?? [])[sizeIndex];
+        const oldStock = oldVariant
+          ? Number(oldVariant.stock)
+          : Number.NaN;
+        return {
+          size,
+          value:
+            color.stockBySize[size]
+            || (Number.isFinite(oldStock) && oldStock !== 0 ? String(oldStock) : ""),
+          editable: !oldVariant,
+        };
+      }),
     }));
-  }, [isEditing, editing, colors, hasSizes, sizes]);
+  }, [isEditing, editing, colors]);
 
   const setColor = (index: number, patch: Partial<ColorInput>) => {
     setColors((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
@@ -189,7 +388,21 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
   };
 
   const addColor = () => {
-    setColors((prev) => [...prev, { id: makeColorId(), name: "", hexes: ["#e5e7eb"], images: [""], stockBySize: defaultStockBySize(sizes) }]);
+    setColors((prev) => {
+      const templateSizes = prev[0]?.sizes ?? [];
+      return [
+        ...prev,
+        {
+          id: makeColorId(),
+          name: "",
+          hexes: ["#e5e7eb"],
+          images: [""],
+          sizes: [...templateSizes],
+          stockBySize: defaultStockBySize(templateSizes),
+          sizeImages: {},
+        },
+      ];
+    });
   };
 
   const setVariantColor = (colorIndex: number, hexIndex: number, value: string) => {
@@ -229,34 +442,129 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
     }));
   };
 
-  const addSize = () => {
-    const trimmed = newSize.trim();
-    if (!trimmed || newSizeExists) return;
-    if (sizes.length === 0) {
-      setColors((cols) =>
-        cols.map((c) => {
-          const one = c.stockBySize["One Size"];
-          if (!one || one.trim() === "") return c;
-          return { ...c, stockBySize: { ...c.stockBySize, [trimmed]: one } };
-        })
-      );
-    }
-    setSizes((prev) => [...prev, trimmed]);
-    setNewSize("");
+  const addSizeImage = (colorIndex: number, size: string, url: string) => {
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    setColors((prev) =>
+      prev.map((c, i) => {
+        if (i !== colorIndex) return c;
+        const existing = c.sizeImages[size] ?? [];
+        if (existing.includes(trimmed)) return c;
+        return {
+          ...c,
+          sizeImages: { ...c.sizeImages, [size]: [...existing, trimmed] },
+        };
+      })
+    );
   };
 
-  const removeSize = (size: string) => {
-    const next = sizes.filter((s) => s !== size);
-    if (next.length === 0 && sizes.length > 0) {
-      setColors((cols) =>
-        cols.map((c) => {
-          const total = sizes.reduce((sum, s) => sum + parseStockValue(c.stockBySize[s]), 0);
-          if (total <= 0) return c;
-          return { ...c, stockBySize: { ...c.stockBySize, "One Size": String(total) } };
-        })
-      );
+  const removeSizeImage = (colorIndex: number, size: string, imageIndex: number) => {
+    setColors((prev) =>
+      prev.map((c, i) => {
+        if (i !== colorIndex) return c;
+        const existing = c.sizeImages[size] ?? [];
+        const next = existing.filter((_, j) => j !== imageIndex);
+        const sizeImages = { ...c.sizeImages };
+        if (next.length > 0) sizeImages[size] = next;
+        else delete sizeImages[size];
+        return { ...c, sizeImages };
+      })
+    );
+  };
+
+  const clearSizeImages = (colorIndex: number, size: string) => {
+    setColors((prev) =>
+      prev.map((c, i) => {
+        if (i !== colorIndex) return c;
+        const sizeImages = { ...c.sizeImages };
+        delete sizeImages[size];
+        return { ...c, sizeImages };
+      })
+    );
+  };
+
+  const hasOwnImages = (color: ColorInput, size: string) =>
+    (color.sizeImages[size]?.length ?? 0) > 0 || ownSizes.has(`${color.id}:${size}`);
+
+  const toggleOwnImages = (colorIndex: number, size: string) => {
+    const color = colors[colorIndex];
+    if (!color) return;
+    const key = `${color.id}:${size}`;
+    const own = hasOwnImages(color, size);
+    if (
+      own &&
+      color.sizeImages[size]?.length &&
+      !window.confirm(`Remove the pictures for size ${size}?`)
+    ) {
+      return;
     }
-    setSizes(next);
+    if (own) clearSizeImages(colorIndex, size);
+    setOwnSizes((prev) => {
+      const next = new Set(prev);
+      if (own) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const setSizeDraft = (colorId: string, value: string) => {
+    setSizeDrafts((prev) => ({ ...prev, [colorId]: value }));
+  };
+
+  const addSizeToColor = (colorIndex: number) => {
+    const color = colors[colorIndex];
+    if (!color) return;
+    const trimmed = (sizeDrafts[color.id] ?? "").trim();
+    if (
+      !trimmed ||
+      color.sizes.some((s) => s.trim().toLowerCase() === trimmed.toLowerCase())
+    ) {
+      return;
+    }
+    setColors((prev) =>
+      prev.map((c, i) => {
+        if (i !== colorIndex) return c;
+        const stockBySize = { ...c.stockBySize };
+        if (c.sizes.length === 0) {
+          const one = (stockBySize["One Size"] ?? "").trim();
+          if (one !== "") stockBySize[trimmed] = one;
+          delete stockBySize["One Size"];
+        }
+        return { ...c, sizes: [...c.sizes, trimmed], stockBySize };
+      })
+    );
+    setSizeDrafts((prev) => ({ ...prev, [color.id]: "" }));
+  };
+
+  const removeSizeFromColor = (colorIndex: number, size: string) => {
+    setColors((prev) =>
+      prev.map((c, i) => {
+        if (i !== colorIndex) return c;
+        const nextSizes = c.sizes.filter((s) => s !== size);
+        const sizeImages = { ...c.sizeImages };
+        delete sizeImages[size];
+        setOwnSizes((keys) => {
+          const next = new Set(keys);
+          next.delete(`${c.id}:${size}`);
+          return next;
+        });
+        const stockBySize = { ...c.stockBySize };
+        if (nextSizes.length === 0) {
+          const total = c.sizes.reduce(
+            (sum, s) => sum + parseStockValue(c.stockBySize[s]),
+            0
+          );
+          if (total > 0) stockBySize["One Size"] = String(total);
+        }
+        return { ...c, sizes: nextSizes, stockBySize, sizeImages };
+      })
+    );
+  };
+
+  const reorderColorSizes = (colorIndex: number, nextSizes: string[]) => {
+    setColors((prev) =>
+      prev.map((c, i) => (i === colorIndex ? { ...c, sizes: nextSizes } : c))
+    );
   };
 
   const validate = (): boolean => {
@@ -275,8 +583,8 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
       setActiveTab("colors");
       return false;
     }
-    if (duplicateSizes.size > 0) {
-      setActiveTab("sizes");
+    if (hasDuplicateColorSizes) {
+      setActiveTab("colors");
       return false;
     }
     return true;
@@ -284,21 +592,53 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (uploadTaskCount > 0) return;
     if (!validate()) return;
-    const categoryLabel = categories.find((c) => c.slug === category)?.label ?? category ?? "";
+    const categoryLabel =
+      categories.find((c) => c.slug === category)?.label ??
+      (category === UNCATEGORIZED_CATEGORY.slug ? UNCATEGORIZED_CATEGORY.label : category);
 
     const hasAny = colors.some((c) => c.name.trim() || c.hexes.some((h) => h.trim()) || c.images.some((img) => img.trim()));
     const variants = hasAny
       ? colors
-      : [{ id: makeColorId(), name: "Default", hexes: ["#e5e7eb"], images: [colors[0]?.images[0] ?? ""], stockBySize: {} }];
+      : [
+          {
+            id: makeColorId(),
+            name: "Default",
+            hexes: ["#e5e7eb"],
+            images: [colors[0]?.images[0] ?? ""],
+            sizes: [],
+            stockBySize: {},
+            sizeImages: {},
+          },
+        ];
 
     const parseStock = parseStockValue;
 
     const colorVariants = variants.map((c, i) => {
+      const colorSizes: string[] = [];
+      c.sizes.forEach((size) => {
+        const trimmed = size.trim();
+        if (
+          trimmed &&
+          !colorSizes.some((s) => s.toLowerCase() === trimmed.toLowerCase())
+        ) {
+          colorSizes.push(trimmed);
+        }
+      });
+      const hasColorSizes = colorSizes.length > 0;
       const stockBySize: Record<string, number> = {};
-      if (hasSizes) {
-        sizes.forEach((s) => {
+      const imagesBySize: Record<string, string[]> = {};
+      if (hasColorSizes) {
+        colorSizes.forEach((s) => {
           stockBySize[s] = parseStock(c.stockBySize[s]);
+          const variantImages = (c.sizeImages[s] ?? [])
+            .map((img) => img.trim())
+            .filter(Boolean);
+          const colourImages = c.images.map((img) => img.trim()).filter(Boolean);
+          if (variantImages.length > 0 && !sameImages(variantImages, colourImages)) {
+            imagesBySize[s] = variantImages;
+          }
         });
       }
       const normalizedHexes = c.hexes
@@ -310,11 +650,17 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
         hex,
         ...(normalizedHexes.length > 1 ? { hexes: normalizedHexes } : {}),
         images: c.images.map((img) => img.trim()).filter(Boolean),
-        stockBySize: hasSizes
+        sizes: colorSizes,
+        stockBySize: hasColorSizes
           ? stockBySize
           : { "One Size": parseStock(c.stockBySize["One Size"]) },
+        ...(Object.keys(imagesBySize).length > 0 ? { imagesBySize } : {}),
       };
     });
+
+    const productSizes = Array.from(
+      new Set(colorVariants.flatMap((c) => c.sizes))
+    );
 
     const validSections = sections
       .filter((s) => s.title.trim())
@@ -332,7 +678,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
       sections: validSections,
       sectionsOpen,
       colors: colorVariants,
-      sizes,
+      sizes: productSizes,
       status,
     };
 
@@ -357,7 +703,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
 
   const tabs = [
     { key: "general", label: "General" },
-    { key: "sizes", label: "Sizes", count: sizes.length || undefined },
     { key: "colors", label: "Colors & Variants", count: colors.length },
     { key: "stock", label: "Stock" },
     { key: "status", label: "Status" },
@@ -375,8 +720,8 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
         actions={
           <>
             <Link to="/cms-admin/products"><Button variant="secondary" size="header">Cancel</Button></Link>
-            <Button variant="primary" size="header" form="product-form" type="submit" disabled={saving}>
-              {saving ? "Saving…" : "Save"}
+            <Button variant="primary" size="header" form="product-form" type="submit" disabled={saving || uploadTaskCount > 0}>
+              {saving ? "Saving…" : uploadTaskCount > 0 ? "Uploading…" : "Save"}
             </Button>
           </>
         }
@@ -410,7 +755,10 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
               <div className="flex flex-col gap-2">
                 <Label htmlFor="category">Category *</Label>
                 <Select id="category" value={category} onChange={(e) => { setCategory(e.target.value); if (errors.category) setErrors((p) => { const n = { ...p }; delete n.category; return n; }); }}>
-                  <option value="">Select a category</option>
+                  <option value="" disabled hidden>Select a category</option>
+                  {!categories.some((c) => c.slug === UNCATEGORIZED_CATEGORY.slug) && (
+                    <option value={UNCATEGORIZED_CATEGORY.slug}>{UNCATEGORIZED_CATEGORY.label}</option>
+                  )}
                   {categories.map((c) => (<option key={c.slug} value={c.slug}>{c.label}</option>))}
                 </Select>
                 {errors.category && <p className="text-xs text-[var(--tag-red-text)]">{errors.category}</p>}
@@ -450,9 +798,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                     </Button>
                   </div>
                 </div>
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Select text and use the toolbar to make it bold or italic, add lists, or insert a table.
-                </p>
                 <div className="flex flex-col gap-3">
                   <SortableList
                     items={sections}
@@ -492,51 +837,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
             </div>
           )}
 
-          {activeTab === "sizes" && (
-            <div className="flex flex-col gap-3 px-4 py-4 sm:px-6">
-              <div className="flex flex-wrap items-center gap-2">
-                <SortableList
-                  items={sizes}
-                  onReorder={setSizes}
-                  keyExtractor={(s) => s}
-                  layout="horizontal"
-                  renderItem={(s, _index, dragHandleProps) => (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border bg-[var(--bg-subtle)] pl-1 pr-1.5 py-1 text-sm font-medium text-[var(--fg-base)] ${
-                        duplicateSizes.has(s.trim().toLowerCase())
-                          ? "border-[var(--tag-red-text)]"
-                          : "border-[var(--border-subtle)]"
-                      }`}
-                    >
-                      <span className="cursor-grab touch-none text-[var(--fg-muted)] hover:text-[var(--fg-base)]" {...dragHandleProps}>
-                        <GripVertical className="h-3 w-3" />
-                      </span>
-                      {s}
-                      <button type="button" onClick={() => removeSize(s)} className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]">
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  )}
-                />
-                {sizes.length === 0 && (
-                  <p className="text-sm text-[var(--fg-muted)]">No sizes — this product will be shown without a size selector.</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <Input value={newSize} onChange={(e) => setNewSize(e.target.value)} placeholder="e.g. 37, 40mm, M, L" className="min-w-0 flex-1 sm:w-48 sm:flex-none"
-                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSize(); } }} />
-                <Button variant="secondary" size="small" type="button" onClick={addSize} disabled={!newSize.trim() || newSizeExists}>
-                  <Plus className="h-4 w-4" /> Add
-                </Button>
-              </div>
-              {duplicateSizes.size > 0 && (
-                <p className="text-xs text-[var(--tag-red-text)]">
-                  Sizes must be unique within this product.
-                </p>
-              )}
-            </div>
-          )}
-
           {activeTab === "colors" && (
             <div className="flex flex-col gap-3 px-4 py-4 sm:px-6">
               <DndContainer
@@ -552,7 +852,18 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                   items={colors}
                   keyExtractor={(c) => c.id}
                   getItemData={(_c, colorIndex) => ({ kind: "color", colorIndex })}
-                  renderItem={(c, index, dragHandleProps) => (
+                  renderItem={(c, index, dragHandleProps) => {
+                    const sizeDraft = sizeDrafts[c.id] ?? "";
+                    const trimmedDraft = sizeDraft.trim();
+                    const draftExists =
+                      trimmedDraft !== "" &&
+                      c.sizes.some(
+                        (s) => s.trim().toLowerCase() === trimmedDraft.toLowerCase()
+                      );
+                    const duplicateColorSizeKeys = duplicateKeys(c.sizes);
+                    const ownSizeList = c.sizes.filter((sz) => hasOwnImages(c, sz));
+                    const sharedSizes = c.sizes.filter((sz) => !hasOwnImages(c, sz));
+                    return (
                     <div className="flex flex-col gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -616,19 +927,72 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                               ))}
                             </div>
                           </div>
-                          <p className="text-xs text-[var(--fg-muted)]">
-                            Add up to 3 colours to display as a split swatch (e.g. Yellow/Gold).
-                          </p>
                         </div>
                       </div>
 
                         <div className="flex flex-col gap-2">
                           <div className="flex flex-wrap items-center justify-between gap-1">
-                            <Label>Images</Label>
-                            <div className="flex items-center gap-1">
+                            <Label>Sizes</Label>
+                            <span className="text-xs text-[var(--fg-muted)]">
+                              {c.sizes.length === 0 && "No size selector"}
+                            </span>
+                          </div>
+                          {c.sizes.length > 0 && (
+                            <SizeChips
+                              sizes={c.sizes}
+                              duplicates={duplicateColorSizeKeys}
+                              onReorder={(next) => reorderColorSizes(index, next)}
+                              onRemove={(size) => removeSizeFromColor(index, size)}
+                            />
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                              value={sizeDraft}
+                              onChange={(e) => setSizeDraft(c.id, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  addSizeToColor(index);
+                                }
+                              }}
+                              placeholder="e.g. S, M, 38"
+                              className="min-w-0 flex-1 sm:w-56 sm:flex-none"
+                              aria-label={`Add size for ${c.name || `Color ${index + 1}`}`}
+                            />
+                            <Button
+                              variant="secondary"
+                              size="small"
+                              type="button"
+                              onClick={() => addSizeToColor(index)}
+                              disabled={!trimmedDraft || draftExists}
+                            >
+                              <Plus className="h-4 w-4" /> Add size
+                            </Button>
+                          </div>
+                          {duplicateColorSizeKeys.size > 0 && (
+                            <p className="text-xs text-[var(--tag-red-text)]">
+                              Sizes must be unique within this colour.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          <Label>Photos</Label>
+                          <div className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <Label>
+                                {c.sizes.length === 0
+                                  ? "Colour photos"
+                                  : sharedSizes.length === c.sizes.length
+                                    ? "All sizes"
+                                    : sharedSizes.length > 0
+                                      ? `Sizes ${sharedSizes.join(", ")}`
+                                      : "Colour photos"}
+                              </Label>
                               <UploadButton
                                 label="Upload"
                                 multiple
+                                onBusyChange={handleUploadBusyChange}
                                 onUploaded={(url) => {
                                   setColors((prev) =>
                                     prev.map((c, i) =>
@@ -640,84 +1004,74 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                                 }}
                               />
                             </div>
-                          </div>
-                          {index === 0 && (
-                            <p className="text-xs text-[var(--fg-muted)]">
-                              The first image of the primary color is used as the main image. Drag to reorder.
-                            </p>
-                          )}
-                          <div className="flex flex-col gap-2">
                             {c.images.some((img) => img.trim()) ? (
-                              <DndContainer
-                                onDragEnd={(_activeId, _overId, activeData, overData) => {
-                                  if (activeData?.kind !== "image" || overData?.kind !== "image") return;
-                                  if (activeData.colorIndex !== overData.colorIndex) return;
-                                  const oldIndex = Number(activeData.imageIndex);
-                                  const newIndex = Number(overData.imageIndex);
-                                  const colorIndex = Number(activeData.colorIndex);
-                                  if (
-                                    Number.isNaN(oldIndex) ||
-                                    Number.isNaN(newIndex) ||
-                                    Number.isNaN(colorIndex)
-                                  ) return;
-                                  setColors((prev) =>
-                                    prev.map((col, ci) =>
-                                      ci === colorIndex
-                                        ? { ...col, images: arrayMove(col.images, oldIndex, newIndex) }
-                                        : col
-                                    )
-                                  );
-                                }}
-                              >
-                                <SortableItems
-                                  items={c.images}
-                                  keyExtractor={(img) => `img-${index}-${img}`}
-                                  getItemData={(_img, imageIndex) => ({
-                                    kind: "image",
-                                    colorIndex: index,
-                                    imageIndex,
-                                  })}
-                                  renderItem={(img, imgIdx, imageDragHandleProps) => (
-                                    <div className="flex items-center gap-2">
-                                      <DragHandle handleProps={imageDragHandleProps} />
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewImage(img)}
-                                        title="Click to preview"
-                                        aria-label={`Preview ${c.name || "color"} image ${imgIdx + 1}`}
-                                        className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
-                                      >
-                                        <img
-                                          src={img}
-                                          alt=""
-                                          className="h-20 w-20 rounded-md object-cover bg-[var(--bg-base)] transition-transform duration-200 hover:scale-105"
-                                        />
-                                      </button>
-                                      <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
-                                        {imgIdx === 0 ? "Main" : `Image ${imgIdx}`}
-                                      </span>
-                                      <div className="flex-1" />
-                                      <Button
-                                        variant="ghost"
-                                        size="small"
-                                        type="button"
-                                        onClick={() => removeImageFromColor(index, imgIdx)}
-                                        aria-label="Remove image"
-                                      >
-                                        <X className="h-3 w-3" />
-                                      </Button>
-                                    </div>
-                                  )}
-                                />
-                              </DndContainer>
+                              <PhotoList
+                                images={c.images}
+                                name={c.name || "color"}
+                                onReorder={(next) => setColor(index, { images: next })}
+                                onRemove={(imgIdx) => removeImageFromColor(index, imgIdx)}
+                                onPreview={setPreviewImage}
+                              />
                             ) : (
-                              <p className="text-xs text-[var(--fg-muted)]">No images uploaded yet.</p>
+                              <p className="text-xs text-[var(--fg-muted)]">No photos yet.</p>
                             )}
                           </div>
+                          {ownSizeList.map((sz) => {
+                            const imgs = c.sizeImages[sz] ?? [];
+                            return (
+                              <div key={sz} className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <Label>Size {sz}</Label>
+                                  <div className="flex items-center gap-1">
+                                    <Button variant="ghost" size="small" type="button" onClick={() => toggleOwnImages(index, sz)}>
+                                      Remove
+                                    </Button>
+                                    <UploadButton
+                                      label="Upload"
+                                      multiple
+                                      onBusyChange={handleUploadBusyChange}
+                                      onUploaded={(url) => addSizeImage(index, sz, url)}
+                                    />
+                                  </div>
+                                </div>
+                                {imgs.length > 0 ? (
+                                  <PhotoList
+                                    images={imgs}
+                                    name={`${c.name || "color"} ${sz}`}
+                                    onReorder={(next) => setColor(index, { sizeImages: { ...c.sizeImages, [sz]: next } })}
+                                    onRemove={(imgIdx) => {
+                                      setOwnSizes((prev) => new Set(prev).add(`${c.id}:${sz}`));
+                                      removeSizeImage(index, sz, imgIdx);
+                                    }}
+                                    onPreview={setPreviewImage}
+                                  />
+                                ) : (
+                                  <p className="text-xs text-[var(--fg-muted)]">
+                                    Uses the colour photos until you upload.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {sharedSizes.length > 0 && (
+                            <Select
+                              value=""
+                              aria-label={`Add different photos for a size of ${c.name || `Color ${index + 1}`}`}
+                              onChange={(e) => {
+                                if (e.target.value) toggleOwnImages(index, e.target.value);
+                              }}
+                            >
+                              <option value="">+ Different photos for a size</option>
+                              {sharedSizes.map((sz) => (
+                                <option key={sz} value={sz}>Size {sz}</option>
+                              ))}
+                            </Select>
+                          )}
                         </div>
 
                     </div>
-                  )}
+                    );
+                  }}
                 />
               </DndContainer>
               <Button variant="secondary" size="small" type="button" onClick={addColor} className="w-fit">
@@ -731,11 +1085,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-[var(--fg-base)]">Inventory</p>
-                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                    {isEditing
-                      ? "Existing stock is read-only. Use Adjust Stock so every change is recorded in Inventory with a reason. New colors and sizes can be given an initial stock here."
-                      : "Enter the initial stock for each color and size. It will be recorded as Initial stock."}
-                  </p>
                 </div>
                 {isEditing && (
                   <Button
@@ -802,13 +1151,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                   );
                 })
               )}
-
-              {isEditing && (
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Initial stock entered for newly added colors or sizes is saved with the
-                  product and recorded as Initial stock.
-                </p>
-              )}
             </div>
           )}
 
@@ -825,19 +1167,14 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
                   ))}
                 </div>
                 <p className="text-xs text-[var(--fg-muted)]">
-                  {status === "draft" && "Draft products are hidden from the storefront."}
-                  {status === "active" && "Active products are visible on the storefront."}
-                </p>
-                <p className="text-xs text-[var(--fg-muted)]">
-                  A product shows as "Sold Out" automatically when every colour has 0 stock.
+                  {status === "draft" && "Hidden from the storefront."}
+                  {status === "active" && "Visible on the storefront."}
                 </p>
               </div>
               <div className="flex flex-col gap-2">
                 <Label>New Arrival</Label>
                 <p className="text-xs text-[var(--fg-muted)]">
-                  Automatic: products are shown as "New" for{" "}
-                  {settings.newArrivalDays} day{settings.newArrivalDays === 1 ? "" : "s"} after
-                  they are added. Change this in Settings.
+                  "New" for {settings.newArrivalDays} day{settings.newArrivalDays === 1 ? "" : "s"}. Change in Settings.
                 </p>
               </div>
             </div>
@@ -856,10 +1193,10 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
           size="base"
           form="product-form"
           type="submit"
-          disabled={saving}
+          disabled={saving || uploadTaskCount > 0}
           className="flex-1"
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? "Saving…" : uploadTaskCount > 0 ? "Uploading…" : "Save"}
         </Button>
       </div>
 
@@ -876,7 +1213,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4 sm:p-8"
+            className="fixed inset-0 z-[100] flex touch-none cursor-zoom-out items-center justify-center overscroll-none bg-black/90 p-4 sm:p-8"
             onClick={() => setPreviewImage(null)}
           >
             <button

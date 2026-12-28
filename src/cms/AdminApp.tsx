@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Route, Routes, Link, useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes, Inbox } from "lucide-react";
+import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes } from "lucide-react";
 import { isAuthenticated, logout, getCmsSession } from "./store/auth";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queries";
@@ -10,6 +10,7 @@ import { ToastProvider } from "./components/ui";
 import { useToast } from "./store/toastContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { cn } from "./lib/utils";
+import { useCmsScrollRestoration } from "./lib/scrollRestoration";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import AccountsPage from "./pages/AccountsPage";
@@ -17,7 +18,6 @@ import ProductsPage from "./pages/ProductsPage";
 import ProductFormPage from "./pages/ProductFormPage";
 import SoldPage from "./pages/SoldPage";
 import SalesHistoryPage from "./pages/SalesHistoryPage";
-import InquiriesPage from "./pages/InquiriesPage";
 import InventoryPage from "./pages/InventoryPage";
 import HomepagePage from "./pages/HomepagePage";
 import TypesPage from "./pages/TypesPage";
@@ -32,7 +32,6 @@ const NAV_SECTIONS = [
     items: [
       { label: "Dashboard", to: "/cms-admin", icon: LayoutDashboard, end: true },
       { label: "Sell", to: "/cms-admin/sell", icon: ShoppingBag, end: false },
-      { label: "Inquiries", to: "/cms-admin/inquiries", icon: Inbox, end: false },
       { label: "Products", to: "/cms-admin/products", icon: Package, end: false },
       { label: "Inventory", to: "/cms-admin/inventory", icon: Boxes, end: false },
       { label: "Categories", to: "/cms-admin/categories", icon: Tags, end: false },
@@ -53,7 +52,6 @@ const ACCOUNTS_ITEM = { label: "Accounts", to: "/cms-admin/accounts", icon: User
 const NAV_TITLES: Record<string, string> = {
   "/cms-admin": "Dashboard",
   "/cms-admin/sell": "Sell",
-  "/cms-admin/inquiries": "Inquiries",
   "/cms-admin/sales-history": "Sales History",
   "/cms-admin/products": "Products",
   "/cms-admin/inventory": "Inventory",
@@ -172,7 +170,7 @@ const ROUTE_DIRTY_KEY_MAP: Record<string, string> = {
 
 function UnsavedChangesNotice() {
   const { configDirty } = useCms();
-  const { showToast, dismissAll, dismissWarnings } = useToast();
+  const { showToast, dismissWarnings } = useToast();
   const location = useLocation();
   const prevDirtyRef = useRef<Set<string>>(new Set());
   const prevPathRef = useRef(location.pathname);
@@ -184,7 +182,7 @@ function UnsavedChangesNotice() {
     const activeKey = ROUTE_DIRTY_KEY_MAP[location.pathname];
 
     if (pathChanged) {
-      dismissAll();
+      dismissWarnings();
       if (activeKey && configDirty.includes(activeKey)) {
         requestAnimationFrame(() => showToast("Unsaved changes. Click Save to apply them.", true, "warning"));
       }
@@ -198,7 +196,7 @@ function UnsavedChangesNotice() {
     }
 
     prevDirtyRef.current = new Set(configDirty);
-  }, [configDirty, location.pathname, showToast, dismissAll, dismissWarnings]);
+  }, [configDirty, location.pathname, showToast, dismissWarnings]);
 
   return null;
 }
@@ -209,6 +207,8 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  useCmsScrollRestoration(mainRef);
   const me = getCmsSession()?.user ?? null;
   const { settings } = useCms();
   const navCollapsed = isDesktop ? collapsed : false;
@@ -374,11 +374,10 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
           )}
         </div>
 
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-3 sm:p-4">
           <Routes>
             <Route index element={<DashboardPage />} />
             <Route path="sell" element={<SoldPage />} />
-            <Route path="inquiries" element={<InquiriesPage />} />
             <Route path="sales-history" element={<SalesHistoryPage />} />
             <Route path="products" element={<ProductsPage />} />
             <Route path="products/new" element={<ProductFormPage />} />

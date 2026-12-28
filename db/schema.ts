@@ -31,12 +31,14 @@ export const products = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (table) => [
     index("products_status_idx").on(table.status),
     index("products_type_idx").on(table.type),
     index("products_created_at_idx").on(table.createdAt),
     index("products_name_idx").on(table.name),
+    index("products_deleted_at_idx").on(table.deletedAt),
   ]
 );
 
@@ -60,6 +62,11 @@ export const sales = pgTable(
     customerPhone: text("customer_phone"),
     customerEmail: text("customer_email"),
     itemCode: text("item_code"),
+    status: text("status").notNull().default("completed"),
+    returnedAt: timestamp("returned_at", { withTimezone: true }),
+    returnReason: text("return_reason"),
+    returnedBy: text("returned_by"),
+    restocked: boolean("restocked").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -91,6 +98,28 @@ export const stockMovements = pgTable(
   ]
 );
 
+export const productActivities = pgTable(
+  "product_activities",
+  {
+    id: text("id").primaryKey(),
+    productId: text("product_id").notNull(),
+    productName: text("product_name").notNull(),
+    action: text("action").notNull(),
+    summary: text("summary").notNull(),
+    changes: jsonb("changes").notNull().default([]),
+    actorId: text("actor_id").notNull(),
+    actorName: text("actor_name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("product_activities_created_at_idx").on(table.createdAt),
+    index("product_activities_product_created_idx").on(table.productId, table.createdAt),
+    index("product_activities_action_idx").on(table.action),
+  ]
+);
+
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),
@@ -114,25 +143,13 @@ export const inquiries = pgTable(
   "inquiries",
   {
     ref: text("ref").primaryKey(),
-    catalogUid: text("catalog_uid"),
-    clientKey: text("client_key"),
-    itemsHash: text("items_hash").notNull(),
     items: jsonb("items").notNull().default([]),
-    status: text("status").notNull().default("open"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    handledAt: timestamp("handled_at", { withTimezone: true }),
-    handledBy: text("handled_by"),
-    handledByUserId: text("handled_by_user_id"),
-    receiptNo: text("receipt_no"),
   },
-  (table) => [
-    index("inquiries_status_idx").on(table.status),
-    index("inquiries_client_key_idx").on(table.clientKey),
-    index("inquiries_created_at_idx").on(table.createdAt),
-  ]
+  (table) => [index("inquiries_expires_at_idx").on(table.expiresAt)]
 );
 
 export const rateLimits = pgTable("rate_limits", {

@@ -7,6 +7,7 @@ export type CmsProduct = Omit<Product, "type"> & {
   status: ProductStatus;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
   itemCode?: string;
   stock?: number;
 };
@@ -48,6 +49,11 @@ export type RecentSale = {
   customerPhone?: string | null;
   customerEmail?: string | null;
   itemCode?: string | null;
+  status?: "completed" | "returned" | "voided";
+  returnedAt?: string | null;
+  returnReason?: string | null;
+  returnedBy?: string | null;
+  restocked?: boolean;
   createdAt: string;
 };
 
@@ -56,7 +62,11 @@ export type CmsColorInput = {
   hex: string;
   hexes?: string[];
   images: string[];
+  /** Optional per-color size labels; when omitted, the product-level sizes are used. */
+  sizes?: string[];
   stockBySize?: Record<string, number>;
+  /** Optional per-size image overrides, keyed by size label. */
+  imagesBySize?: Record<string, string[]>;
 };
 
 export type CmsProductInput = {
@@ -102,6 +112,11 @@ export type TypeCategory = {
   tagline?: string;
   heroImage?: string;
 };
+
+export const UNCATEGORIZED_CATEGORY = {
+  label: "Uncategorized",
+  slug: "uncategorized",
+} as const;
 
 export type ProductTypeInfo = {
   slug: string;
@@ -149,6 +164,8 @@ export type SettingsConfig = {
   messageButtonLabel: string;
   locationText: string;
   locationUrl: string;
+  locationLat: string;
+  locationLng: string;
   socials: FooterSocial[];
   copyrightText: string;
   showShareButton: boolean;

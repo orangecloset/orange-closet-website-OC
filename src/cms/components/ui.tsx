@@ -12,26 +12,33 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { createPortal } from "react-dom";
-import { Check, CheckCircle2, EllipsisVertical, Eye, EyeOff, ChevronRight, Loader2 } from "lucide-react";
+import { Check, CheckCircle2, EllipsisVertical, Eye, EyeOff, ChevronRight, Loader2, X } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
-import { ToastContext, type ToastType } from "../store/toastContext";
+import { ToastContext, type ToastAction, type ToastType } from "../store/toastContext";
 
-type ToastItem = { id: number; message: string; sticky?: boolean; type?: ToastType };
+type ToastItem = { id: number; message: string; sticky?: boolean; type?: ToastType; action?: ToastAction };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const idRef = useRef(0);
 
-  const showToast = useCallback((message: string, sticky?: boolean, type?: ToastType) => {
-    const id = ++idRef.current;
-    setToasts((prev) => [...prev.filter((t) => !t.sticky), { id, message, sticky, type }]);
-    if (!sticky) {
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3000);
-    }
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const showToast = useCallback(
+    (message: string, sticky?: boolean, type?: ToastType, action?: ToastAction) => {
+      const id = ++idRef.current;
+      setToasts((prev) => [...prev.filter((t) => !t.sticky), { id, message, sticky, type, action }]);
+      if (!sticky) {
+        setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, action ? 6000 : 3000);
+      }
+    },
+    []
+  );
 
   const dismissAll = useCallback(() => {
     setToasts([]);
@@ -48,17 +55,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => {
           const isError = t.type === "error";
           const isWarning = t.type === "warning";
-          return (
-            <div
-              key={t.id}
-              className={`pointer-events-auto flex w-full items-center gap-2.5 rounded-md border px-4 py-2.5 shadow-[var(--elevation-flyout)] sm:w-auto ${
-                isError
-                  ? "border-red-300 bg-red-50"
-                  : isWarning
-                  ? "border-orange-300 bg-orange-50"
-                  : "border-green-300 bg-green-50"
-              }`}
-            >
+          const interactive = Boolean(t.action);
+          const toastClass = `pointer-events-auto flex w-full items-center gap-2.5 rounded-md border px-4 py-2.5 shadow-[var(--elevation-flyout)] sm:w-auto ${
+            isError
+              ? "border-red-300 bg-red-50"
+              : isWarning
+              ? "border-orange-300 bg-orange-50"
+              : "border-green-300 bg-green-50"
+          }${interactive ? " cursor-pointer text-left transition-colors hover:bg-green-100" : ""}`;
+          const body = (
+            <>
               <CheckCircle2
                 className={`h-4 w-4 shrink-0 ${
                   isError
@@ -69,6 +75,39 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 }`}
               />
               <span className="text-sm text-gray-900">{t.message}</span>
+              {t.action && (
+                <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs font-medium text-green-700 underline underline-offset-2">
+                  {t.action.label}
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </>
+          );
+          if (t.action?.to) {
+            return (
+              <Link key={t.id} to={t.action.to} onClick={() => dismissToast(t.id)} className={toastClass}>
+                {body}
+              </Link>
+            );
+          }
+          if (t.action?.onClick) {
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  dismissToast(t.id);
+                  t.action?.onClick?.();
+                }}
+                className={toastClass}
+              >
+                {body}
+              </button>
+            );
+          }
+          return (
+            <div key={t.id} className={toastClass}>
+              {body}
             </div>
           );
         })}
@@ -82,12 +121,14 @@ export function Checkbox({
   onChange,
   disabled,
   label,
+  ariaLabel,
   className,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   label?: string;
+  ariaLabel?: string;
   className?: string;
 }) {
   return (
@@ -103,6 +144,7 @@ export function Checkbox({
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         disabled={disabled}
+        aria-label={ariaLabel}
         className="h-4 w-4 rounded border-[var(--border-base)] bg-[var(--bg-field)] text-[var(--bg-interactive)] accent-[var(--bg-interactive)]"
       />
       {label}
@@ -303,12 +345,14 @@ export function Header({
 export function Label({
   children,
   htmlFor,
+  className,
 }: {
   children: ReactNode;
   htmlFor?: string;
+  className?: string;
 }) {
   return (
-    <label htmlFor={htmlFor} className="text-sm font-medium text-[var(--fg-base)]">
+    <label htmlFor={htmlFor} className={cn("text-sm font-medium text-[var(--fg-base)]", className)}>
       {children}
     </label>
   );
@@ -524,6 +568,8 @@ export function Modal({
   description,
   children,
   footer,
+  bodyClassName,
+  fullScreen = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -531,12 +577,19 @@ export function Modal({
   description?: string;
   children?: ReactNode;
   footer?: ReactNode;
+  bodyClassName?: string;
+  fullScreen?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, open, onClose);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
+    <div
+      className={cn(
+        "fixed inset-0 z-50 flex justify-center",
+        fullScreen ? "items-stretch" : "items-end sm:items-center sm:p-4"
+      )}
+    >
       <div className="absolute inset-0 bg-[var(--bg-overlay)]" onClick={onClose} aria-hidden />
       <div
         ref={dialogRef}
@@ -544,13 +597,28 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-xl bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none sm:max-h-full sm:rounded-xl"
+        className={cn(
+          "relative flex w-full flex-col overflow-hidden bg-[var(--bg-base)] shadow-[var(--elevation-modal)] outline-none",
+          fullScreen
+            ? "h-[100dvh] max-h-[100dvh] max-w-none rounded-none"
+            : "max-h-[90dvh] max-w-md rounded-t-xl sm:max-h-full sm:rounded-xl md:max-w-xl"
+        )}
       >
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 sm:px-6">
-          <h3 className="text-lg font-medium text-[var(--fg-base)]">{title}</h3>
-          {description && <p className="mt-1 text-sm text-[var(--fg-subtle)]">{description}</p>}
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 sm:px-6 flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-medium text-[var(--fg-base)]">{title}</h3>
+            {description && <p className="mt-1 text-sm text-[var(--fg-subtle)]">{description}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md p-1.5 text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
+        <div className={cn("flex-1 overflow-y-auto px-4 py-4 sm:px-6", bodyClassName)}>{children}</div>
         {footer && (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
@@ -704,6 +772,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = "Delete",
   confirmKeyword,
+  children,
 }: {
   open: boolean;
   onClose: () => void;
@@ -712,6 +781,7 @@ export function ConfirmDialog({
   description: string;
   confirmLabel?: string;
   confirmKeyword?: string;
+  children?: ReactNode;
 }) {
   const [keyword, setKeyword] = useState("");
   useEffect(() => {
@@ -743,20 +813,24 @@ export function ConfirmDialog({
         </>
       }
     >
-      {confirmKeyword && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="confirm-keyword-input">
-            Type <span className="font-semibold">{confirmKeyword}</span> to confirm
-          </Label>
-          <Input
-            id="confirm-keyword-input"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder={confirmKeyword}
-            autoComplete="off"
-          />
-        </div>
-      )}
+      <div className="flex flex-col gap-4">
+        {children}
+        {confirmKeyword && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="confirm-keyword-input" className="text-[var(--tag-red-text)]">
+              Type <span className="font-semibold">{confirmKeyword}</span> to confirm
+            </Label>
+            <Input
+              id="confirm-keyword-input"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder={confirmKeyword}
+              autoComplete="off"
+              className="border border-[var(--tag-red-border)] text-[var(--tag-red-text)] placeholder:text-[var(--tag-red-text)]/50"
+            />
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }

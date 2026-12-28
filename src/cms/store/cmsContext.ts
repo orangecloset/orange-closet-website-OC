@@ -35,9 +35,11 @@ export type CmsContextValue = {
     input: StockAdjustmentInput
   ) => Promise<CmsProduct | null>;
   deleteProduct: (id: string) => Promise<void>;
+  restoreProduct: (id: string) => Promise<void>;
   recordSale: (sale: SaleInput) => Promise<RecentSale>;
-  recordBulkSale: (sales: SaleInput[], inquiryRef?: string) => Promise<RecentSale[]>;
+  recordBulkSale: (sales: SaleInput[]) => Promise<RecentSale[]>;
   bulkDeleteProducts: (ids: string[]) => Promise<void>;
+  bulkRestoreProducts: (ids: string[]) => Promise<void>;
   bulkUpdateStatus: (ids: string[], status: ProductStatus) => Promise<void>;
   createCatalogLink: () => void;
   revokeCatalogLink: (uid: string) => void;

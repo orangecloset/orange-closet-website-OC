@@ -2,8 +2,14 @@ import { createContext, useContext } from "react";
 
 export type ToastType = "success" | "error" | "warning";
 
+export type ToastAction = {
+  label: string;
+  to?: string;
+  onClick?: () => void;
+};
+
 export type ToastContextValue = {
-  showToast: (message: string, sticky?: boolean, type?: ToastType) => void;
+  showToast: (message: string, sticky?: boolean, type?: ToastType, action?: ToastAction) => void;
   dismissAll: () => void;
   dismissWarnings: () => void;
 };

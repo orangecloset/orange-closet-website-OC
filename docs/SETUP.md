@@ -60,8 +60,9 @@ What it does: reads `DATABASE_URL` from `.env.local`, compares it with
 `db/schema.ts`, and creates/alters only what's missing. It will show you a
 preview before applying.
 
-Tables managed this way: `products`, `sales`, `stock_movements`, `settings`,
-`catalog_links`, `users`, `rate_limits`, `inquiries`.
+Tables managed this way: `products`, `sales`, `stock_movements`,
+`product_activities`, `settings`, `catalog_links`, `users`, `rate_limits`,
+`inquiries`.
 
 Note: the API **fails open** if `rate_limits` is missing — nothing crashes,
 but rate limiting silently stops being enforced. If you see a fresh database,

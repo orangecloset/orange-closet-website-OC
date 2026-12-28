@@ -1,31 +1,5 @@
 import { getCatalogToken } from "./access";
 
-const CLIENT_KEY_STORAGE = "orange-closet-inquiry-client";
-const CLIENT_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
-
-function createClientKey(): string {
-  try {
-    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  } catch {
-    /* fall through */
-  }
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-export function getInquiryClientKey(): string {
-  try {
-    const existing = localStorage.getItem(CLIENT_KEY_STORAGE);
-    if (existing && CLIENT_KEY_PATTERN.test(existing)) return existing;
-    const generated = createClientKey();
-    localStorage.setItem(CLIENT_KEY_STORAGE, generated);
-    return generated;
-  } catch {
-    return createClientKey();
-  }
-}
-
 export type InquiryRequestItem = {
   productId: string;
   colorName: string;
@@ -35,8 +9,6 @@ export type InquiryRequestItem = {
 
 export type CreateInquiryResult = {
   ref: string;
-  expiresAt: string;
-  reused: boolean;
 };
 
 export async function createInquiry(
@@ -53,13 +25,11 @@ export async function createInquiry(
       "Content-Type": "application/json",
       "X-Catalog-Token": token,
     },
-    body: JSON.stringify({ clientKey: getInquiryClientKey(), items }),
+    body: JSON.stringify({ items }),
   });
 
   const data = (await res.json().catch(() => null)) as {
     ref?: unknown;
-    expiresAt?: unknown;
-    reused?: unknown;
     error?: unknown;
   } | null;
 
@@ -71,9 +41,5 @@ export async function createInquiry(
     throw new Error(message);
   }
 
-  return {
-    ref: data.ref,
-    expiresAt: typeof data.expiresAt === "string" ? data.expiresAt : "",
-    reused: Boolean(data.reused),
-  };
+  return { ref: data.ref };
 }

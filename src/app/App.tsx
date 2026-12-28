@@ -11,10 +11,12 @@ import CategoryPage from "./pages/CategoryPage";
 import CollectionPage from "./pages/CollectionPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import AboutPage from "./pages/AboutPage";
+import LocationPage from "./pages/LocationPage";
 import LegalPage from "./pages/LegalPage";
 import BagPage from "./pages/BagPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import CatalogLockScreen from "./pages/CatalogLockScreen";
+import LockedLocationPage from "./pages/LockedLocationPage";
 import { useCatalog } from "./context/CatalogContext";
 import { useScrollRestoration } from "./hooks/useScrollRestoration";
 import { getCatalogToken, getCatalogMode } from "./lib/access";
@@ -26,7 +28,12 @@ export default function App() {
   useScrollRestoration();
 
   if (locked || !getCatalogToken()) {
-    return <CatalogLockScreen />;
+    return (
+      <Routes>
+        <Route path="/location" element={<LockedLocationPage />} />
+        <Route path="*" element={<CatalogLockScreen />} />
+      </Routes>
+    );
   }
 
   return (
@@ -46,6 +53,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/products/:productId" element={<ProductDetailPage />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/location" element={<LocationPage />} />
           <Route path="/legal/:slug" element={<LegalPage />} />
           <Route path="/shopping-bag" element={<BagPage />} />
           <Route

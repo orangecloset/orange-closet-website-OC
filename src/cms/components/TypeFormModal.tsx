@@ -14,6 +14,8 @@ function TypeFormModal({
   typeSlugTaken,
   typeSlugReserved,
   savingType,
+  uploadingType,
+  onUploadBusyChange,
   onSubmit,
 }: {
   open: boolean;
@@ -24,6 +26,8 @@ function TypeFormModal({
   typeSlugTaken: boolean;
   typeSlugReserved: boolean;
   savingType: boolean;
+  uploadingType: boolean;
+  onUploadBusyChange: (busy: boolean) => void;
   onSubmit: (e: FormEvent) => void;
 }) {
   return (
@@ -46,7 +50,7 @@ function TypeFormModal({
             size="small"
             type="submit"
             form="type-form"
-            disabled={Boolean(typeSlugTaken) || typeSlugReserved || savingType}
+            disabled={Boolean(typeSlugTaken) || typeSlugReserved || savingType || uploadingType}
           >
             {savingType ? "Saving…" : "Save"}
           </Button>
@@ -114,6 +118,7 @@ function TypeFormModal({
             ) : null}
             <UploadButton
               onUploaded={(url) => setField({ heroImage: url })}
+              onBusyChange={onUploadBusyChange}
               label={form.heroImage ? "Replace" : "Upload"}
               preset="hero"
             />

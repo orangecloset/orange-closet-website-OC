@@ -107,26 +107,10 @@ export type InquiryItem = {
   price: string;
 };
 
-export type InquiryStatus = "open" | "handled" | "expired";
-
 export type Inquiry = {
   ref: string;
-  status: InquiryStatus;
-  createdAt: string;
   expiresAt: string;
-  handledAt: string | null;
-  handledBy: string | null;
-  receiptNo: string | null;
   items: InquiryItem[];
-  itemCount: number;
-  totalUnits: number;
-  totalValue: number;
-};
-
-export type InquiryListParams = {
-  status?: InquiryStatus | "all";
-  search?: string;
-  limit?: number;
 };
 
 export type StockMovement = {
@@ -137,7 +121,7 @@ export type StockMovement = {
   size: string;
   prevStock: number;
   newStock: number;
-  kind: "sale" | "edit" | "create";
+  kind: "sale" | "edit" | "create" | "return" | "delete" | "restore";
   reason: string | null;
   changedBy: string | null;
   ref: string | null;
@@ -146,6 +130,37 @@ export type StockMovement = {
 
 export type PagedStockMovements = {
   data: StockMovement[];
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
+};
+
+export type ProductActivityChange = {
+  field: string;
+  label: string;
+  kind: "updated" | "image_added" | "image_replaced" | "image_removed";
+  location?: string;
+  oldValue: unknown;
+  newValue: unknown;
+};
+
+export type ProductActivity = {
+  id: string;
+  productId: string;
+  productName: string;
+  action: "created" | "updated" | "deleted" | "restored";
+  summary: string;
+  changes: ProductActivityChange[];
+  actorId: string;
+  actorName: string;
+  createdAt: string;
+};
+
+export type PagedProductActivities = {
+  data: ProductActivity[];
   page: number;
   limit: number;
   totalItems: number;
@@ -175,6 +190,23 @@ export type InventoryStats = {
 export const api = {
   getProduct: (id: string) => request<CmsProduct>(`/api/products/${id}`),
 
+  renameCategory: (oldSlug: string, newSlug: string) =>
+    request<{ ok: true; updatedCount: number }>("/api/products/rename-category", {
+      method: "PATCH",
+      body: JSON.stringify({ oldSlug, newSlug }),
+    }),
+
+  renameSubCategory: (
+    type: string,
+    oldSlug: string,
+    newSlug: string,
+    newLabel: string
+  ) =>
+    request<{ ok: true; updatedCount: number }>("/api/products/rename-sub-category", {
+      method: "PATCH",
+      body: JSON.stringify({ type, oldSlug, newSlug, newLabel }),
+    }),
+
   getProductsByIds: (ids: string[]) =>
     request<PagedProducts>(
       `/api/products?ids=${encodeURIComponent(ids.join(","))}&limit=${Math.max(1, ids.length)}`
@@ -188,9 +220,16 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  deleteProductsByType: (type: string) =>
-    request<{ ok: true; deletedIds: string[] }>(`/api/products?type=${encodeURIComponent(type)}`, {
-      method: "DELETE",
+  reassignProductsByCategory: (input: {
+    sourceType: string;
+    sourceCategory?: string;
+    targetType: string;
+    targetCategory: string;
+    targetCategoryLabel: string;
+  }) =>
+    request<{ ok: true; updatedCount: number }>("/api/products/reassign-category", {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 
   listProductsPaged: (params: {
@@ -237,6 +276,27 @@ export const api = {
   deleteProduct: (id: string) =>
     request<{ ok: true }>(`/api/products/${id}`, { method: "DELETE" }),
 
+  bulkDeleteProducts: (ids: string[]) =>
+    request<{ ok: true; deletedCount: number; deletedIds: string[] }>(
+      "/api/products/bulk-delete",
+      {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }
+    ),
+
+  restoreProduct: (id: string) =>
+    request<{ ok: true }>(`/api/products/${id}/restore`, { method: "POST" }),
+
+  bulkRestoreProducts: (ids: string[]) =>
+    request<{ ok: true; restoredCount: number; restoredIds: string[] }>(
+      "/api/products/bulk-restore",
+      {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }
+    ),
+
   listSales: () => request<RecentSale[]>("/api/sales?limit=50"),
   getSalesStats: (params: { from: string; to: string; tz: string }) =>
     request<SalesStats>(
@@ -253,26 +313,23 @@ export const api = {
   recordSale: (sale: SaleInput) =>
     request<RecentSale>("/api/sales", { method: "POST", body: JSON.stringify(sale) }),
 
-  recordBulkSales: (items: SaleInput[], inquiryRef?: string) =>
+  recordBulkSales: (items: SaleInput[]) =>
     request<{ data: RecentSale[]; count: number }>("/api/sales/bulk", {
       method: "POST",
-      body: JSON.stringify({ items, ...(inquiryRef ? { inquiryRef } : {}) }),
+      body: JSON.stringify({ items }),
     }),
-
-  listInquiries: (params: InquiryListParams = {}) => {
-    const q = new URLSearchParams();
-    if (params.status && params.status !== "all") q.set("status", params.status);
-    if (params.search?.trim()) q.set("search", params.search.trim());
-    if (params.limit) q.set("limit", String(params.limit));
-    const query = q.toString();
-    return request<{ data: Inquiry[] }>(`/api/inquiries${query ? `?${query}` : ""}`);
-  },
 
   getInquiry: (ref: string) =>
     request<Inquiry>(`/api/inquiries/${encodeURIComponent(ref.trim().toUpperCase())}`),
 
   getSaleByReceipt: (receiptNo: string) =>
     request<RecentSale>(`/api/sales/by-receipt/${encodeURIComponent(receiptNo)}`),
+
+  returnSale: (id: string, input: { reason?: string; restock?: boolean }) =>
+    request<RecentSale>(`/api/sales/${encodeURIComponent(id)}/return`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   listStockMovementsPaged: (params: {
     page: number;
@@ -291,6 +348,29 @@ export const api = {
     if (params.from) q.set("from", params.from);
     if (params.to) q.set("to", params.to);
     return request<PagedStockMovements>(`/api/stock-movements?${q}`);
+  },
+
+  listProductActivitiesPaged: (params: {
+    page: number;
+    search?: string;
+    actor?: string;
+    action?: string;
+    productId?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams({
+      page: String(params.page),
+      limit: String(params.limit ?? 50),
+    });
+    if (params.search?.trim()) q.set("search", params.search.trim());
+    if (params.actor?.trim()) q.set("actor", params.actor.trim());
+    if (params.action && params.action !== "all") q.set("action", params.action);
+    if (params.productId) q.set("productId", params.productId);
+    if (params.from) q.set("from", params.from);
+    if (params.to) q.set("to", params.to);
+    return request<PagedProductActivities>(`/api/product-activities?${q}`);
   },
 
   getInventoryStats: () => request<InventoryStats>("/api/stock-movements/stats"),

@@ -15,6 +15,8 @@ function SubCategoryFormModal({
   setSubForm,
   subSlugConflict,
   savingSub,
+  uploadingSub,
+  onUploadBusyChange,
   onSubmit,
   onEditSubCategory,
   onSetSubDeleteIndex,
@@ -29,6 +31,8 @@ function SubCategoryFormModal({
   setSubForm: (value: SubCategoryForm) => void;
   subSlugConflict: boolean;
   savingSub: boolean;
+  uploadingSub: boolean;
+  onUploadBusyChange: (busy: boolean) => void;
   onSubmit: (e: FormEvent) => void;
   onEditSubCategory: (index: number) => void;
   onSetSubDeleteIndex: (index: number) => void;
@@ -56,7 +60,7 @@ function SubCategoryFormModal({
             size="small"
             type="submit"
             form="sub-category-form"
-            disabled={subSlugConflict || savingSub}
+            disabled={subSlugConflict || savingSub || uploadingSub}
           >
             {savingSub ? "Saving…" : editingSubIndex !== null ? "Save changes" : "Add sub-category"}
           </Button>
@@ -165,6 +169,7 @@ function SubCategoryFormModal({
               ) : null}
               <UploadButton
                 onUploaded={(url) => setSubForm({ ...subForm, heroImage: url })}
+                onBusyChange={onUploadBusyChange}
                 label={subForm.heroImage ? "Replace" : "Upload"}
                 preset="hero"
               />

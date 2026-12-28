@@ -1,6 +1,6 @@
 import type { CellValue as ExcelCellValue, Workbook, Worksheet } from "exceljs";
 import type { CmsProduct, RecentSale } from "../../data/store-types";
-import type { StockMovement } from "./api";
+import type { ProductActivity, StockMovement } from "./api";
 import { api } from "./api";
 import { parsePrice } from "./receipt";
 
@@ -17,6 +17,7 @@ type ExportColumn = {
 
 type ExportSheet = {
   name: string;
+  title?: string;
   columns: ExportColumn[];
   rows: CellValue[][];
   totals?: CellValue[];
@@ -47,16 +48,20 @@ const NUM_FMT_DATETIME = "yyyy-mm-dd h:mm AM/PM";
 
 const COLORS = {
   white: "FFFFFFFF",
-  titleFg: "FF111827",
-  titleSubFg: "FF4B5563",
-  accent: "FF374151",
+  brand: "FFEA580C",
+  brandDark: "FF9A3412",
+  brandLight: "FFFFEDD5",
+  brandPale: "FFFFFBF5",
+  titleFg: "FFFFFFFF",
+  titleSubFg: "FF9A3412",
+  accent: "FFEA580C",
   muted: "FF6B7280",
-  headerBg: "FFF3F4F6",
-  headerFg: "FF111827",
-  headerBorder: "FF9CA3AF",
+  headerBg: "FFFFEDD5",
+  headerFg: "FF9A3412",
+  headerBorder: "FFEA580C",
   border: "FFE5E7EB",
-  band: "FFFAFAFA",
-  totalsBg: "FFF3F4F6",
+  band: "FFFFFBF5",
+  totalsBg: "FFFFEDD5",
   baseFg: "FF111827",
 };
 
@@ -70,19 +75,12 @@ function columnIndent(col: ExportColumn): number {
 
 const KIND_LABELS: Record<StockMovement["kind"], string> = {
   sale: "Sale",
+  return: "Return",
   edit: "Adjustment",
   create: "Created",
+  delete: "Deleted",
+  restore: "Restored",
 };
-
-function formatDateTime(date: Date): string {
-  return date.toLocaleString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 function formatLocalDateInput(date: Date): string {
   const y = date.getFullYear();
@@ -203,28 +201,29 @@ function setRowBand(
 function writeTitleBlock(
   sheet: Worksheet,
   meta: ReportMeta,
-  lastCol: number
+  lastCol: number,
+  reportTitle: string = meta.title
 ): number {
   sheet.mergeCells(1, 1, 1, lastCol);
   sheet.getCell(1, 1).value = meta.storeName || "Store";
   setRowBand(sheet, 1, lastCol, {
-    bg: COLORS.white,
+    bg: COLORS.brand,
     font: { bold: true, size: 16, color: { argb: COLORS.titleFg }, name: "Calibri" },
   });
   sheet.getCell(1, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
-  sheet.getRow(1).height = 30;
+  sheet.getRow(1).height = 32;
 
   sheet.mergeCells(2, 1, 2, lastCol);
-  sheet.getCell(2, 1).value = meta.title;
+  sheet.getCell(2, 1).value = reportTitle;
   setRowBand(sheet, 2, lastCol, {
-    bg: COLORS.white,
-    font: { bold: true, size: 11, color: { argb: COLORS.titleSubFg }, name: "Calibri" },
+    bg: COLORS.brandLight,
+    font: { bold: true, size: 12, color: { argb: COLORS.titleSubFg }, name: "Calibri" },
   });
   sheet.getCell(2, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
-  sheet.getRow(2).height = 20;
+  sheet.getRow(2).height = 22;
 
   sheet.mergeCells(3, 1, 3, lastCol);
-  sheet.getCell(3, 1).value = `Date range: ${meta.rangeLabel}   •   Generated: ${formatDateTime(meta.generatedAt)}`;
+  sheet.getCell(3, 1).value = `Date range: ${meta.rangeLabel}`;
   setRowBand(sheet, 3, lastCol, {
     bg: COLORS.white,
     font: { size: 9, color: { argb: COLORS.muted }, name: "Calibri" },
@@ -235,8 +234,7 @@ function writeTitleBlock(
   sheet.getCell(3, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   sheet.getRow(3).height = 20;
 
-  sheet.getRow(4).height = 6;
-  return 5;
+  return 4;
 }
 
 function writeDataTable(
@@ -314,6 +312,7 @@ function writeDataTable(
     currentRow += 1;
   });
 
+
   if (totals) {
     columns.forEach((col, colIndex) => {
       const cell = sheet.getCell(currentRow, colIndex + 1);
@@ -341,7 +340,7 @@ function writeDataTable(
 
 function writeSheet(workbook: Workbook, spec: ExportSheet, meta: ReportMeta): Worksheet {
   const sheet = workbook.addWorksheet(spec.name, {
-    views: [{ state: "frozen", ySplit: 5 }],
+    views: [{ state: "frozen", ySplit: 4 }],
     pageSetup: {
       paperSize: 9,
       orientation: "landscape",
@@ -352,8 +351,8 @@ function writeSheet(workbook: Workbook, spec: ExportSheet, meta: ReportMeta): Wo
     },
   });
   const lastCol = spec.columns.length;
-  writeTitleBlock(sheet, meta, lastCol);
-  writeDataTable(sheet, 5, spec.columns, spec.rows, spec.totals, { autoFilter: true });
+  writeTitleBlock(sheet, meta, lastCol, spec.title ?? meta.title);
+  writeDataTable(sheet, 4, spec.columns, spec.rows, spec.totals, { autoFilter: true });
   return sheet;
 }
 
@@ -386,12 +385,12 @@ function writeSummarySheet(
   sheet.getColumn(3).width = 16;
   sheet.getColumn(4).width = 16;
 
-  let row = 5;
+  let row = 4;
   for (const section of sections) {
     sheet.mergeCells(row, 1, row, cols);
     const heading = sheet.getCell(row, 1);
     heading.value = section.heading;
-    heading.font = { bold: true, size: 11, color: { argb: COLORS.baseFg }, name: "Calibri" };
+    heading.font = { bold: true, size: 11, color: { argb: COLORS.brandDark }, name: "Calibri" };
     heading.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
     setRowBand(sheet, row, cols, {
       bg: COLORS.totalsBg,
@@ -484,7 +483,7 @@ function writeSummarySheet(
 async function writeWorkbook(
   meta: ReportMeta,
   sheets: ExportSheet[],
-  summary: SummarySection[]
+  summary?: SummarySection[]
 ): Promise<Blob> {
   type ExcelModule = { Workbook: new () => Workbook };
   const mod = (await import("exceljs")) as unknown as ExcelModule & {
@@ -500,7 +499,7 @@ async function writeWorkbook(
   for (const spec of sheets) {
     writeSheet(workbook, spec, meta);
   }
-  writeSummarySheet(workbook, meta, summary);
+  if (summary) writeSummarySheet(workbook, meta, summary);
 
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer as unknown as ArrayBuffer], {
@@ -545,6 +544,28 @@ export async function fetchAllStockMovements(params: {
   return all;
 }
 
+export async function fetchAllProductActivities(params: {
+  from?: string;
+  to?: string;
+  productId?: string;
+}): Promise<ProductActivity[]> {
+  const first = await api.listProductActivitiesPaged({
+    page: 1,
+    limit: FETCH_PAGE_SIZE,
+    ...params,
+  });
+  const all: ProductActivity[] = [...first.data];
+  for (let page = 2; page <= first.totalPages; page += 1) {
+    const result = await api.listProductActivitiesPaged({
+      page,
+      limit: FETCH_PAGE_SIZE,
+      ...params,
+    });
+    all.push(...result.data);
+  }
+  return all;
+}
+
 export async function fetchAllProducts(): Promise<CmsProduct[]> {
   const limit = 30;
   const first = await api.listProductsPaged({ page: 1, limit });
@@ -579,6 +600,7 @@ const SALES_COLUMNS: ExportColumn[] = [
   { header: "Phone", width: 16, numFmt: "@" },
   { header: "Email", width: 26, numFmt: "@" },
   { header: "Item Code", width: 14, numFmt: "@" },
+  { header: "Status", width: 12 },
 ];
 
 function buildSalesSheet(sales: RecentSale[]): ExportSheet {
@@ -587,8 +609,13 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
   const rows: CellValue[][] = sales.map((sale) => {
     const unitPrice = parsePrice(sale.price);
     const lineTotal = unitPrice * sale.quantity;
-    totalUnits += sale.quantity;
-    totalRevenue += lineTotal;
+    const isActive = sale.status !== "returned" && sale.status !== "voided";
+    if (isActive) {
+      totalUnits += sale.quantity;
+      totalRevenue += lineTotal;
+    }
+    const statusLabel =
+      sale.status === "returned" ? "Returned" : sale.status === "voided" ? "Voided" : "Completed";
     return [
       sale.receiptNo || "",
       new Date(sale.soldAt ?? sale.createdAt),
@@ -604,6 +631,7 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
       sale.customerPhone || "",
       sale.customerEmail || "",
       sale.itemCode || "",
+      statusLabel,
     ];
   });
 
@@ -614,6 +642,7 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
 
   return {
     name: "Sales",
+    title: "Sales History Report",
     columns: SALES_COLUMNS,
     rows,
     totals: sales.length > 0 ? totals : undefined,
@@ -621,15 +650,18 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
 }
 
 function buildSalesSummary(sales: RecentSale[]): SummarySection[] {
-  const totalUnits = sales.reduce((sum, s) => sum + s.quantity, 0);
-  const totalRevenue = sales.reduce(
+  const activeSales = sales.filter(
+    (s) => s.status !== "returned" && s.status !== "voided"
+  );
+  const totalUnits = activeSales.reduce((sum, s) => sum + s.quantity, 0);
+  const totalRevenue = activeSales.reduce(
     (sum, s) => sum + parsePrice(s.price) * s.quantity,
     0
   );
-  const avgSale = sales.length > 0 ? totalRevenue / sales.length : 0;
+  const avgSale = activeSales.length > 0 ? totalRevenue / activeSales.length : 0;
 
   const byDay = new Map<string, { count: number; units: number; revenue: number }>();
-  for (const sale of sales) {
+  for (const sale of activeSales) {
     const d = new Date(sale.soldAt ?? sale.createdAt);
     if (Number.isNaN(d.getTime())) continue;
     const key = formatLocalDateInput(d);
@@ -645,7 +677,7 @@ function buildSalesSummary(sales: RecentSale[]): SummarySection[] {
 
   const dayTotals: CellValue[] = [
     "TOTAL",
-    sales.length,
+    activeSales.length,
     totalUnits,
     Math.round(totalRevenue * 100) / 100,
   ];
@@ -655,7 +687,7 @@ function buildSalesSummary(sales: RecentSale[]): SummarySection[] {
       heading: "Overview",
       kind: "kv",
       rows: [
-        { label: "Total sales", value: sales.length, numFmt: NUM_FMT_INT },
+        { label: "Total sales", value: activeSales.length, numFmt: NUM_FMT_INT },
         { label: "Total units sold", value: totalUnits, numFmt: NUM_FMT_INT },
         {
           label: "Total revenue",
@@ -808,6 +840,7 @@ function buildInventorySheet(movements: StockMovement[]): ExportSheet {
 
   return {
     name: "Stock Changes",
+    title: "Inventory Stock Changes",
     columns: INVENTORY_COLUMNS,
     rows,
     totals: movements.length > 0 ? totals : undefined,
@@ -840,6 +873,7 @@ function buildStockSheet(currentStock: CurrentStockRow[]): ExportSheet {
 
   return {
     name: "Current Stock",
+    title: "Current Stock Report",
     columns: STOCK_COLUMNS,
     rows,
     totals: currentStock.length > 0 ? totals : undefined,
@@ -872,7 +906,7 @@ function buildInventorySummary(input: InventoryReportInput): SummarySection[] {
     },
   ];
 
-  const kindOrder: StockMovement["kind"][] = ["sale", "edit", "create"];
+  const kindOrder: StockMovement["kind"][] = ["sale", "return", "edit", "create", "delete", "restore"];
   const byKind = new Map<StockMovement["kind"], { count: number; added: number; removed: number }>();
   for (const m of input.movements) {
     const diff = m.newStock - m.prevStock;
@@ -950,6 +984,181 @@ export async function exportInventoryReport(
   }
 
   const blob = await writeWorkbook(meta, sheets, buildInventorySummary(input));
+  downloadBlob(blob, fileName);
+  return fileName;
+}
+
+export type ActivityExportScope = "inventory" | "products" | "all";
+
+export type ActivityExportInput = {
+  storeName: string;
+  range: { from?: string; to?: string };
+  scope: ActivityExportScope;
+  movements: StockMovement[];
+  productActivities: ProductActivity[];
+  currentStock?: CurrentStockRow[];
+};
+
+const PRODUCT_ACTIVITY_COLUMNS: ExportColumn[] = [
+  { header: "Date", width: 22, numFmt: NUM_FMT_DATETIME },
+  { header: "Product", width: 30 },
+  { header: "Activity", width: 46 },
+  { header: "Change details", width: 58 },
+  { header: "Changed by", width: 22 },
+];
+
+function exportStringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string");
+  }
+  return typeof value === "string" && value ? [value] : [];
+}
+
+function bulletList(urls: string[]): string {
+  return urls.map((url) => `• ${url}`).join("  ");
+}
+
+function activityChangeDetails(activity: ProductActivity): string {
+  return activity.changes
+    .map((change) => {
+      if (change.field === "images" || change.kind.startsWith("image_")) {
+        const oldUrls = exportStringList(change.oldValue);
+        const newUrls = exportStringList(change.newValue);
+        const removed = oldUrls.filter((url) => !newUrls.includes(url));
+        const added = newUrls.filter((url) => !oldUrls.includes(url));
+        if (change.kind === "image_removed" && removed.length > 0) {
+          return `Image removed (${change.location}): ${bulletList(removed)}`;
+        }
+        if (change.kind === "image_added" && added.length > 0) {
+          return `Image added (${change.location}): ${bulletList(added)}`;
+        }
+        const parts: string[] = [];
+        if (removed.length > 0) parts.push(`Image removed (${change.location}): ${bulletList(removed)}`);
+        if (added.length > 0) parts.push(`Image added (${change.location}): ${bulletList(added)}`);
+        return parts.join("; ");
+      }
+      return `${change.label}: ${formatValueForExport(change.oldValue)} → ${formatValueForExport(change.newValue)}`;
+    })
+    .join("; ");
+}
+
+function formatValueForExport(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.map(formatValueForExport).join(", ");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function buildProductActivitySheet(activities: ProductActivity[]): ExportSheet {
+  return {
+    name: "Product Activity",
+    title: "Product Activity Report",
+    columns: PRODUCT_ACTIVITY_COLUMNS,
+    rows: activities.map((activity) => [
+      new Date(activity.createdAt),
+      activity.productName,
+      activity.summary,
+      activityChangeDetails(activity),
+      activity.actorName,
+    ]),
+  };
+}
+
+function buildUnifiedActivitySheet(input: ActivityExportInput): ExportSheet {
+  const rows: CellValue[][] = [];
+  for (const movement of input.movements) {
+    rows.push([
+      new Date(movement.createdAt),
+      "Inventory",
+      movement.productName,
+      KIND_LABELS[movement.kind] ?? movement.kind,
+      `${movement.colorName} / ${movement.size}`,
+      movement.prevStock,
+      movement.newStock - movement.prevStock,
+      movement.newStock,
+      movement.reason || "",
+      movement.changedBy || "",
+      movement.ref || "",
+    ]);
+  }
+  for (const activity of input.productActivities) {
+    rows.push([
+      new Date(activity.createdAt),
+      "Product",
+      activity.productName,
+      activity.summary,
+      "",
+      "",
+      "",
+      "",
+      activityChangeDetails(activity),
+      activity.actorName,
+      "",
+    ]);
+  }
+  rows.sort((a, b) => {
+    const first = a[0] instanceof Date ? a[0].getTime() : 0;
+    const second = b[0] instanceof Date ? b[0].getTime() : 0;
+    return second - first;
+  });
+  return {
+    name: "All Activity",
+    columns: [
+      { header: "Date", width: 22, numFmt: NUM_FMT_DATETIME },
+      { header: "Record type", width: 14 },
+      { header: "Product", width: 30 },
+      { header: "Activity", width: 32 },
+      { header: "Variant", width: 22 },
+      { header: "Previous stock", width: 16, numFmt: NUM_FMT_INT },
+      { header: "Stock change", width: 15, numFmt: "+#,##0;-#,##0;0" },
+      { header: "New stock", width: 13, numFmt: NUM_FMT_INT },
+      { header: "Reason / details", width: 55 },
+      { header: "Changed by", width: 22 },
+      { header: "Reference", width: 18 },
+    ],
+    rows,
+  };
+}
+
+export async function exportActivityReport(
+  input: ActivityExportInput,
+  format: ExportFormat
+): Promise<string> {
+  const name = input.scope === "all" ? "activity" : `${input.scope}-activity`;
+  const fileName = buildFileName(input.storeName, name, input.range, format);
+  const unifiedSheet = buildUnifiedActivitySheet(input);
+
+  if (format === "csv") {
+    downloadBlob(
+      new Blob([buildCsv(unifiedSheet)], { type: "text/csv;charset=utf-8" }),
+      fileName
+    );
+    return fileName;
+  }
+
+  const sheets: ExportSheet[] =
+    input.scope === "inventory"
+      ? [buildInventorySheet(input.movements)]
+      : input.scope === "products"
+        ? [buildProductActivitySheet(input.productActivities)]
+        : [
+            buildInventorySheet(input.movements),
+            buildProductActivitySheet(input.productActivities),
+          ];
+  if (input.currentStock) sheets.push(buildStockSheet(input.currentStock));
+
+  const meta: ReportMeta = {
+    storeName: input.storeName,
+    title:
+      input.scope === "inventory"
+        ? "Inventory Activity Report"
+        : input.scope === "products"
+          ? "Product Activity Report"
+          : "Activity Report",
+    rangeLabel: buildRangeLabel(input.range),
+    generatedAt: new Date(),
+  };
+  const blob = await writeWorkbook(meta, sheets);
   downloadBlob(blob, fileName);
   return fileName;
 }

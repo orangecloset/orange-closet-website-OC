@@ -1,10 +1,15 @@
 import { Hono } from "hono";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAuthorized } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
-import { normalizeInquiryRef } from "../lib/inquiries.js";
-import { flattenStock, insertMovements, resolveChangedBy } from "../lib/stock-movements.js";
+import {
+  applyStockChanges,
+  flattenStock,
+  insertMovements,
+  resolveChangedBy,
+  toMovementValues,
+} from "../lib/stock-movements.js";
 import type { MovementInput } from "../lib/stock-movements.js";
 import type { Env } from "../env.js";
 
@@ -29,6 +34,11 @@ function toApiSale(r: SaleRow) {
     customerPhone: r.customerPhone,
     customerEmail: r.customerEmail,
     itemCode: r.itemCode,
+    status: (r.status ?? "completed") as "completed" | "returned" | "voided",
+    returnedAt: r.returnedAt ? r.returnedAt.toISOString() : null,
+    returnReason: r.returnReason,
+    returnedBy: r.returnedBy,
+    restocked: r.restocked ?? false,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -121,9 +131,9 @@ app.get("/stats", async (c) => {
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to.getTime() <= from.getTime()) {
     return c.json({ error: "Invalid date range" }, 400);
   }
-  const maxRangeMs = 92 * 24 * 60 * 60 * 1000;
+  const maxRangeMs = 366 * 24 * 60 * 60 * 1000;
   if (to.getTime() - from.getTime() > maxRangeMs) {
-    return c.json({ error: "Date range must be 90 days or less" }, 400);
+    return c.json({ error: "Date range must be 366 days or less" }, 400);
   }
 
   const requestedTz = (c.req.query("tz") ?? "").trim();
@@ -159,7 +169,10 @@ app.get("/stats", async (c) => {
     })
     .from(schema.sales)
     .where(
-      sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${from} and coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) < ${to}`
+      and(
+        sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${from} and coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) < ${to}`,
+        sql`${schema.sales.status} = 'completed'`
+      )
     );
 
   const buckets = new Map<string, { date: string; revenue: number; units: number; count: number }>();
@@ -279,7 +292,7 @@ app.post("/", async (c) => {
       sections: schema.products.sections,
     })
     .from(schema.products)
-    .where(eq(schema.products.id, body.productId!));
+    .where(and(eq(schema.products.id, body.productId!), isNull(schema.products.deletedAt)));
   if (!productRow) {
     return c.json({ error: "Product not found" }, 404);
   }
@@ -398,7 +411,6 @@ app.post("/bulk", async (c) => {
       customerEmail?: string;
       itemCode?: string;
     }>;
-    inquiryRef?: string;
   }>();
 
   const items = body?.items;
@@ -446,7 +458,7 @@ app.post("/bulk", async (c) => {
       sections: schema.products.sections,
     })
     .from(schema.products)
-    .where(inArray(schema.products.id, productIds));
+    .where(and(inArray(schema.products.id, productIds), isNull(schema.products.deletedAt)));
   const productMap = new Map(productRows.map((row) => [row.id, row]));
 
   const stockByProduct = new Map<string, Map<string, number>>();
@@ -478,54 +490,6 @@ app.post("/bulk", async (c) => {
 
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   const fallbackChangedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
-
-  const rawInquiryRef = body.inquiryRef;
-  let inquiryRef: string | null = null;
-  if (rawInquiryRef !== undefined && rawInquiryRef !== null && rawInquiryRef !== "") {
-    inquiryRef = normalizeInquiryRef(rawInquiryRef);
-    if (!inquiryRef) {
-      return c.json({ error: "Invalid inquiry reference" }, 400);
-    }
-  }
-
-  const claimedAt = new Date();
-  if (inquiryRef) {
-    const claimed = await db
-      .update(schema.inquiries)
-      .set({
-        status: "handled",
-        handledAt: claimedAt,
-        handledBy: fallbackChangedBy,
-        handledByUserId: authUser?.id ?? null,
-        receiptNo: null,
-      })
-      .where(
-        and(
-          eq(schema.inquiries.ref, inquiryRef),
-          eq(schema.inquiries.status, "open"),
-          gt(schema.inquiries.expiresAt, claimedAt)
-        )
-      )
-      .returning({ ref: schema.inquiries.ref });
-    if (claimed.length === 0) {
-      const [existingInquiry] = await db
-        .select()
-        .from(schema.inquiries)
-        .where(eq(schema.inquiries.ref, inquiryRef))
-        .limit(1);
-      if (!existingInquiry) return c.json({ error: "Inquiry not found" }, 404);
-      if (existingInquiry.status === "handled") {
-        const receipt = existingInquiry.receiptNo
-          ? ` (receipt ${existingInquiry.receiptNo})`
-          : "";
-        return c.json(
-          { error: `Inquiry ${inquiryRef} was already handled${receipt}.` },
-          409
-        );
-      }
-      return c.json({ error: `Inquiry ${inquiryRef} has expired.` }, 410);
-    }
-  }
 
   const runningStock = new Map<string, Map<string, number>>();
   for (const [productId, stock] of stockByProduct) {
@@ -611,44 +575,130 @@ app.post("/bulk", async (c) => {
     }
 
     await insertMovements(c.env, movements);
-
-    if (inquiryRef) {
-      const receiptNos = createdRows
-        .map((row) => row.receiptNo)
-        .filter((value): value is string => Boolean(value));
-      await db
-        .update(schema.inquiries)
-        .set({ receiptNo: receiptNos.join(", ") || null })
-        .where(eq(schema.inquiries.ref, inquiryRef));
-    }
   } catch (err) {
     console.error("[sales] bulk create failed", err);
-    if (inquiryRef) {
-      try {
-        await db
-          .update(schema.inquiries)
-          .set({
-            status: "open",
-            handledAt: null,
-            handledBy: null,
-            handledByUserId: null,
-            receiptNo: null,
-          })
-          .where(
-            and(
-              eq(schema.inquiries.ref, inquiryRef),
-              eq(schema.inquiries.status, "handled"),
-              eq(schema.inquiries.handledAt, claimedAt)
-            )
-          );
-      } catch (revertErr) {
-        console.error("[sales] failed to revert inquiry claim", revertErr);
-      }
-    }
     return c.json({ error: "Couldn't record the sales. Please try again." }, 500);
   }
 
   return c.json({ data: createdRows.map(toApiSale), count: createdRows.length }, 201);
+});
+
+app.post("/:id/return", async (c) => {
+  const id = c.req.param("id");
+  if (!id) return c.json({ error: "Missing sale id" }, 400);
+
+  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+
+  const body = await c.req
+    .json<{ reason?: unknown; restock?: unknown }>()
+    .catch(() => null);
+  const restock = body?.restock !== false;
+  const reason = optionalText(body?.reason, 300);
+
+  const db = getDb(c.env);
+  const [sale] = await db
+    .select()
+    .from(schema.sales)
+    .where(eq(schema.sales.id, id))
+    .limit(1);
+  if (!sale) return c.json({ error: "Sale not found" }, 404);
+  if ((sale.status ?? "completed") !== "completed") {
+    return c.json({ error: "This sale has already been returned or voided." }, 400);
+  }
+
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  const changedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
+  const now = new Date();
+  const status = restock ? "returned" : "voided";
+
+  let updatedProduct:
+    | { id: string; colors: unknown; prevStock: number; newStock: number; productName: string }
+    | null = null;
+
+  if (restock) {
+    if (!sale.productId) {
+      return c.json({ error: "Product not found; record this as a void instead." }, 400);
+    }
+    const [product] = await db
+      .select({
+        id: schema.products.id,
+        name: schema.products.name,
+        colors: schema.products.colors,
+      })
+      .from(schema.products)
+      .where(and(eq(schema.products.id, sale.productId), isNull(schema.products.deletedAt)))
+      .limit(1);
+    if (!product) {
+      return c.json({ error: "Product not found; record this as a void instead." }, 400);
+    }
+    const before = flattenStock(product.colors);
+    const key = `${sale.colorName}::${sale.size}`;
+    if (!before.has(key)) {
+      return c.json(
+        { error: "This product variant no longer exists; record this as a void instead." },
+        400
+      );
+    }
+    const prevStock = before.get(key) ?? 0;
+    const newStock = prevStock + sale.quantity;
+    const colors = applyStockChanges(product.colors, [
+      { colorName: sale.colorName, size: sale.size, newStock },
+    ]);
+    updatedProduct = {
+      id: product.id,
+      colors,
+      prevStock,
+      newStock,
+      productName: product.name,
+    };
+  }
+
+  const saleUpdate = db
+    .update(schema.sales)
+    .set({
+      status,
+      returnedAt: now,
+      returnReason: reason,
+      returnedBy: changedBy,
+      restocked: restock,
+    })
+    .where(and(eq(schema.sales.id, id), eq(schema.sales.status, "completed")));
+
+  if (restock && updatedProduct) {
+    const productUpdate = db
+      .update(schema.products)
+      .set({ colors: updatedProduct.colors, updatedAt: now })
+      .where(eq(schema.products.id, updatedProduct.id));
+    const movementInsert = db.insert(schema.stockMovements).values(
+      toMovementValues([
+        {
+          productId: updatedProduct.id,
+          productName: updatedProduct.productName,
+          colorName: sale.colorName,
+          size: sale.size,
+          prevStock: updatedProduct.prevStock,
+          newStock: updatedProduct.newStock,
+          kind: "return",
+          reason: reason ?? "Returned to stock",
+          changedBy,
+          ref: sale.receiptNo || sale.id,
+        },
+      ])
+    );
+    await db.batch([saleUpdate, productUpdate, movementInsert]);
+  } else {
+    await db.batch([saleUpdate]);
+  }
+
+  const [updated] = await db
+    .select()
+    .from(schema.sales)
+    .where(eq(schema.sales.id, id))
+    .limit(1);
+  if (!updated) return c.json({ error: "Sale not found" }, 404);
+  return c.json(toApiSale(updated));
 });
 
 export default app;

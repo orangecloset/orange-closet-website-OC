@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Loader2, ShoppingBag } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { DateRangeFilter } from "../components/DateRangeFilter";
 import { useCms } from "../store/cmsContext";
 import type { RecentSale } from "../../data/store-types";
-import { api } from "../lib/api";
+import { api, apiErrorMessage } from "../lib/api";
 import type { PagedSales } from "../lib/api";
 import { parsePrice, downloadReceiptPdf, openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
-import { Badge, Button, Container, Header, MobileList } from "../components/ui";
+import { ActionMenu, Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal } from "../components/ui";
 import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
 import { exportSalesReport, fetchAllSales } from "../lib/export";
+import { invalidateInventory, invalidateProducts } from "../lib/queries";
+import { usePersistentState } from "../lib/persistedState";
 import { useToast } from "../store/toastContext";
+import { toDateRange } from "../lib/date-range";
 
 const PAGE_SIZE = 50;
 
@@ -31,15 +35,29 @@ function formatMoney(value: number): string {
 export default function SalesHistoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
+  const cameFrom = (location.state as { from?: string } | null)?.from;
+  const backTarget =
+    cameFrom === "inventory"
+      ? { to: "/cms-admin/inventory", label: "Back to Inventory" }
+      : cameFrom === "dashboard"
+        ? { to: "/cms-admin", label: "Back to Dashboard" }
+        : { to: "/cms-admin/sell", label: "Back to Sell" };
 
   const [items, setItems] = useState<RecentSale[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistentState("sales-history:page", 1);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [returningSale, setReturningSale] = useState<RecentSale | null>(null);
+  const [returnReason, setReturnReason] = useState("");
+  const [returnRestock, setReturnRestock] = useState(true);
+  const [returning, setReturning] = useState(false);
 
   const handleExport = async ({ format, range }: ExportDialogOptions) => {
     try {
@@ -61,7 +79,11 @@ export default function SalesHistoryPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res: PagedSales = await api.listSalesPaged(page, PAGE_SIZE);
+      const res: PagedSales = await api.listSalesPaged(
+        page,
+        PAGE_SIZE,
+        toDateRange(fromDate, toDate)
+      );
       setItems(res.data);
       setTotalItems(res.totalItems);
       setTotalPages(res.totalPages);
@@ -70,7 +92,7 @@ export default function SalesHistoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, fromDate, toDate]);
 
   useEffect(() => {
     void load();
@@ -115,6 +137,86 @@ export default function SalesHistoryPage() {
       });
   };
 
+  const openReturnModal = (sale: RecentSale) => {
+    setReturningSale(sale);
+    setReturnReason("");
+    setReturnRestock(true);
+  };
+
+  const closeReturnModal = () => {
+    if (returning) return;
+    setReturningSale(null);
+  };
+
+  const handleConfirmReturn = async () => {
+    if (!returningSale || returning) return;
+    setReturning(true);
+    try {
+      const updated = await api.returnSale(returningSale.id, {
+        reason: returnReason.trim() || undefined,
+        restock: returnRestock,
+      });
+      setItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setReturningSale(null);
+      invalidateProducts();
+      invalidateInventory();
+      showToast(
+        returnRestock
+          ? `Receipt ${updated.receiptNo || updated.id} returned — stock restored.`
+          : `Receipt ${updated.receiptNo || updated.id} voided.`,
+        false,
+        "success"
+      );
+    } catch (err) {
+      console.error("[cms] failed to return sale", err);
+      showToast(
+        apiErrorMessage(err, "Couldn't process the return. Please try again."),
+        false,
+        "error"
+      );
+    } finally {
+      setReturning(false);
+    }
+  };
+
+  const renderSaleStatusBadge = (status: RecentSale["status"]) => {
+    if (status === "returned") {
+      return <Badge color="blue">Returned</Badge>;
+    }
+    if (status === "voided") {
+      return <Badge color="red">Voided</Badge>;
+    }
+    return null;
+  };
+
+  const renderSaleActions = (sale: RecentSale) => {
+    const status = sale.status ?? "completed";
+    if (status !== "completed") return null;
+    return (
+      <div onClick={(e) => e.stopPropagation()}>
+        <ActionMenu
+          items={[
+            {
+              label: "Return or void sale",
+              icon: <RotateCcw className="h-4 w-4" />,
+              onClick: () => openReturnModal(sale),
+            },
+            {
+              label: downloadingId === sale.id ? "Downloading…" : "Download receipt",
+              icon:
+                downloadingId === sale.id ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                ),
+              onClick: () => void handleDownload(sale),
+            },
+          ]}
+        />
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-y-3">
       <Header
@@ -126,26 +228,37 @@ export default function SalesHistoryPage() {
               <Download className="h-4 w-4 shrink-0" />
               Export
             </Button>
-            <Button variant="secondary" size="header" onClick={() => navigate("/cms-admin/inventory")}>
-              Back to Inventory
+            <Button variant="secondary" size="header" onClick={() => navigate(backTarget.to)}>
+              {backTarget.label}
             </Button>
           </>
         }
       />
 
       <Container>
+        <div className="flex justify-end border-b border-[var(--border-subtle)] px-4 py-3 sm:px-6">
+          <DateRangeFilter
+            fromDate={fromDate}
+            toDate={toDate}
+            onChange={(nextFrom, nextTo) => {
+              setFromDate(nextFrom);
+              setToDate(nextTo);
+              setPage(1);
+            }}
+          />
+        </div>
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[960px] table-fixed text-left">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
-                <th className="w-[13%] py-2.5 pl-6 pr-2 font-medium">Receipt #</th>
-                <th className="w-[27%] px-3 py-2.5 font-medium">Product</th>
+                <th className="w-[14%] py-2.5 pl-6 pr-2 font-medium">Receipt #</th>
+                <th className="w-[25%] px-3 py-2.5 font-medium">Product</th>
                 <th className="w-[9%] px-3 py-2.5 font-medium">Variant</th>
                 <th className="w-[7%] px-3 py-2.5 text-right font-medium">Qty</th>
                 <th className="w-[12%] px-3 py-2.5 text-right font-medium">Total</th>
-                <th className="w-[14%] px-3 py-2.5 font-medium">Date Sold</th>
-                <th className="w-[12%] px-3 py-2.5 font-medium">Sold By</th>
-                <th className="w-[6%] px-3 py-2.5 font-medium"></th>
+                <th className="w-[13%] px-3 py-2.5 font-medium">Date Sold</th>
+                <th className="w-[11%] px-3 py-2.5 font-medium">Sold By</th>
+                <th className="w-[9%] px-3 py-2.5 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -164,14 +277,23 @@ export default function SalesHistoryPage() {
               ) : (
                 items.map((s) => {
                   const total = parsePrice(s.price) * s.quantity;
+                  const status = s.status ?? "completed";
                   return (
                     <tr
                       key={s.id}
                       onClick={() => handleOpenReceipt(s)}
-                      className="cursor-pointer border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
+                      className={`cursor-pointer border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)] ${
+                        status !== "completed" ? "opacity-60" : ""
+                      }`}
                     >
                       <td className="whitespace-nowrap py-3 pl-6 pr-2 text-sm">
-                        {s.receiptNo ? <Badge color="grey">{s.receiptNo}</Badge> : <span className="text-[var(--fg-muted)]">—</span>}
+                        {status !== "completed" ? (
+                          renderSaleStatusBadge(status)
+                        ) : s.receiptNo ? (
+                          <Badge color="grey">{s.receiptNo}</Badge>
+                        ) : (
+                          <span className="text-[var(--fg-muted)]">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3">
@@ -223,23 +345,9 @@ export default function SalesHistoryPage() {
                         </span>
                       </td>
                       <td className="px-3 py-3">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDownload(s);
-                          }}
-                          disabled={downloadingId === s.id}
-                          title="Download PDF receipt"
-                          aria-label={`Download PDF receipt ${s.receiptNo || s.id}`}
-                          className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)] disabled:opacity-50"
-                        >
-                          {downloadingId === s.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Download className="h-4 w-4" />
-                          )}
-                        </button>
+                        <div className="flex items-center justify-end">
+                          {renderSaleActions(s)}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -260,11 +368,14 @@ export default function SalesHistoryPage() {
           )}
           {items.map((s) => {
             const total = parsePrice(s.price) * s.quantity;
+            const status = s.status ?? "completed";
             return (
               <div
                 key={s.id}
                 onClick={() => handleOpenReceipt(s)}
-                className="flex cursor-pointer flex-col gap-2.5 p-4 transition-colors active:bg-[var(--bg-subtle-hover)]"
+                className={`flex cursor-pointer flex-col gap-2.5 p-4 transition-colors active:bg-[var(--bg-subtle-hover)] ${
+                  status !== "completed" ? "opacity-60" : ""
+                }`}
               >
                 <div className="flex items-start gap-3">
                   {s.productImage ? (
@@ -289,30 +400,20 @@ export default function SalesHistoryPage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-sm font-medium text-[var(--fg-base)]">{formatMoney(total)}</span>
-                    {s.receiptNo && <Badge color="grey">{s.receiptNo}</Badge>}
+                    <div className="flex items-center gap-1">
+                      <span className="text-sm font-medium text-[var(--fg-base)]">{formatMoney(total)}</span>
+                      {renderSaleActions(s)}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {status !== "completed" ? (
+                        renderSaleStatusBadge(status)
+                      ) : s.receiptNo ? (
+                        <Badge color="grey">{s.receiptNo}</Badge>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[var(--fg-muted)]">Tap to view receipt</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleDownload(s);
-                    }}
-                    disabled={downloadingId === s.id}
-                    title="Download PDF receipt"
-                    aria-label={`Download PDF receipt ${s.receiptNo || s.id}`}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)] disabled:opacity-50"
-                  >
-                    {downloadingId === s.id ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Download className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
+                <span className="text-xs text-[var(--fg-muted)]">Tap to view receipt</span>
               </div>
             );
           })}
@@ -349,11 +450,80 @@ export default function SalesHistoryPage() {
         </div>
       </Container>
 
+      <Modal
+        open={!!returningSale}
+        onClose={closeReturnModal}
+        title={returnRestock ? "Return sale?" : "Void sale?"}
+        description={
+          returningSale
+            ? `${returningSale.receiptNo || returningSale.id} · ${returningSale.productName}`
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="secondary" size="small" onClick={closeReturnModal} disabled={returning}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="small"
+              onClick={() => void handleConfirmReturn()}
+              disabled={returning}
+            >
+              {returning ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : returnRestock ? (
+                "Return & restock"
+              ) : (
+                "Void sale"
+              )}
+            </Button>
+          </>
+        }
+      >
+        {returningSale && (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2.5 text-sm">
+              <p className="font-medium text-[var(--fg-base)]">{returningSale.productName}</p>
+              <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
+                {returningSale.colorName} · {returningSale.size} · ×{returningSale.quantity} ·{" "}
+                {formatMoney(parsePrice(returningSale.price) * returningSale.quantity)}
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Checkbox
+                checked={returnRestock}
+                onChange={setReturnRestock}
+                disabled={returning}
+                label="Add item back to stock"
+              />
+              <p className="text-xs text-[var(--fg-muted)]">
+                {returnRestock
+                  ? `Stock will increase by ${returningSale.quantity} and a Return entry will be added to Inventory.`
+                  : "Stock will not change. The sale will be marked as Voided."}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="return-reason">Reason (optional)</Label>
+              <Input
+                id="return-reason"
+                value={returnReason}
+                maxLength={300}
+                disabled={returning}
+                onChange={(e) => setReturnReason(e.target.value)}
+                placeholder="e.g. Wrong size, customer changed mind"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <ExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export Sales History"
         description="Download sales records."
+        note="Choose the export date range here; the page date filter does not apply."
         onExport={handleExport}
       />
     </div>
