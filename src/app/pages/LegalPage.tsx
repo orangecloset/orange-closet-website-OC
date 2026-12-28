@@ -21,7 +21,7 @@ export default function LegalPage() {
 
   if (!page || isEmptyHtml(page.body ?? "")) {
     return (
-      <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
         <h1 className="text-2xl sm:text-3xl lg:text-4xl font-semibold mb-3">Page Not Found</h1>
         <p className="text-sm sm:text-base text-gray-500 mb-8">
           The page you are looking for could not be found.
@@ -40,7 +40,7 @@ export default function LegalPage() {
   const body = page.body ?? "";
 
   return (
-    <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-16">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-16">
       <h1 className="text-2xl sm:text-3xl font-semibold mb-8 text-gray-700">{page.label}</h1>
 
       <RichText
