@@ -41,7 +41,6 @@ export default function StoreMap({ lat, lng, label }: StoreMapProps) {
 
     L.marker([lat, lng], { icon, title: label ?? "" }).addTo(map);
 
-    // Enable wheel zoom only while interacting with the map so page scrolling isn't hijacked.
     map.on("click focus", () => map.scrollWheelZoom.enable());
     map.on("blur mouseout", () => map.scrollWheelZoom.disable());
 

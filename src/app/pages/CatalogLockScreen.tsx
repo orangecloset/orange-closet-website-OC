@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useStoreStatus } from "../hooks/useStoreStatus";
 
 export default function CatalogLockScreen() {
@@ -15,7 +16,6 @@ export default function CatalogLockScreen() {
   const messageButtonLabel = b.messageButtonLabel?.trim();
   const messengerUrl = b.messengerUrl?.trim();
   const locationText = b.locationText?.trim();
-  const locationUrl = b.locationUrl?.trim();
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-white px-6 text-center font-sans text-black">
@@ -61,18 +61,12 @@ export default function CatalogLockScreen() {
 
       <footer className="absolute inset-x-0 bottom-0 flex justify-center pb-8">
         {locationText && (
-          locationUrl ? (
-            <a
-              href={locationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 text-xs sm:text-sm text-gray-500 transition-colors hover:text-black"
-            >
-              {locationText}
-            </a>
-          ) : (
-            <p className="px-4 text-xs sm:text-sm text-gray-500">{locationText}</p>
-          )
+          <Link
+            to="/locked-location"
+            className="px-4 text-xs sm:text-sm text-gray-500 transition-colors hover:text-black"
+          >
+            {locationText}
+          </Link>
         )}
       </footer>
     </div>

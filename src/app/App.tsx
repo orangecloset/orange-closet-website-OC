@@ -16,6 +16,7 @@ import LegalPage from "./pages/LegalPage";
 import BagPage from "./pages/BagPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import CatalogLockScreen from "./pages/CatalogLockScreen";
+import LockedLocationPage from "./pages/LockedLocationPage";
 import { useCatalog } from "./context/CatalogContext";
 import { useScrollRestoration } from "./hooks/useScrollRestoration";
 import { getCatalogToken, getCatalogMode } from "./lib/access";
@@ -27,7 +28,12 @@ export default function App() {
   useScrollRestoration();
 
   if (locked || !getCatalogToken()) {
-    return <CatalogLockScreen />;
+    return (
+      <Routes>
+        <Route path="/locked-location" element={<LockedLocationPage />} />
+        <Route path="*" element={<CatalogLockScreen />} />
+      </Routes>
+    );
   }
 
   return (

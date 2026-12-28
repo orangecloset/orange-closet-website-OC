@@ -52,6 +52,39 @@ app.get("/status", async (c) => {
   }
 });
 
+app.get("/location", async (c) => {
+  const rl = await rateLimit(c.env, c.req.raw.headers, {
+    key: "public-location",
+    limit: 30,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return c.json({ error: "Too many requests. Please try again later." }, 429);
+  }
+
+  try {
+    const db = getDb(c.env);
+    const [settingsRow] = await db
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, "orange-cms-settings"));
+    const settings = settingsRow?.value as Record<string, unknown> | null | undefined;
+    const str = (key: string) =>
+      typeof settings?.[key] === "string" ? (settings[key] as string).trim() : "";
+
+    return c.json({
+      storeName: str("storeName"),
+      locationText: str("locationText"),
+      locationUrl: str("locationUrl"),
+      locationLat: str("locationLat"),
+      locationLng: str("locationLng"),
+    });
+  } catch (err) {
+    console.error("[api/account/location]", err);
+    return c.json({ error: "Internal server error" }, 500);
+  }
+});
+
 app.post("/session", async (c) => {
   const rl = await rateLimit(c.env, c.req.raw.headers, {
     key: "session",
