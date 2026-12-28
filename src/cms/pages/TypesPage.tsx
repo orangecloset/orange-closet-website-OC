@@ -98,6 +98,7 @@ export default function TypesPage() {
         const oldSlug = subCategoryTarget.categories[editingSubIndex]?.slug;
         if (oldSlug) {
           await api.renameSubCategory(subCategoryTarget.slug, oldSlug, slug, entry.label);
+          invalidateProducts();
         }
       }
       updateType(subCategoryTarget.slug, { categories });
@@ -169,6 +170,7 @@ export default function TypesPage() {
       if (editing) {
         if (editing.slug !== slug) {
           await api.renameCategory(editing.slug, slug);
+          invalidateProducts();
         }
         updateType(editing.slug, payload);
         await flushSaves();
@@ -298,6 +300,7 @@ export default function TypesPage() {
         });
         reassignedCount = result.updatedCount;
         reassignmentCompleted = true;
+        invalidateProducts();
       }
       await deleteType(source.slug);
       showToast(

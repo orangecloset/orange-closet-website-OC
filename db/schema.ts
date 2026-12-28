@@ -98,6 +98,28 @@ export const stockMovements = pgTable(
   ]
 );
 
+export const productActivities = pgTable(
+  "product_activities",
+  {
+    id: text("id").primaryKey(),
+    productId: text("product_id").notNull(),
+    productName: text("product_name").notNull(),
+    action: text("action").notNull(),
+    summary: text("summary").notNull(),
+    changes: jsonb("changes").notNull().default([]),
+    actorId: text("actor_id").notNull(),
+    actorName: text("actor_name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("product_activities_created_at_idx").on(table.createdAt),
+    index("product_activities_product_created_idx").on(table.productId, table.createdAt),
+    index("product_activities_action_idx").on(table.action),
+  ]
+);
+
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),

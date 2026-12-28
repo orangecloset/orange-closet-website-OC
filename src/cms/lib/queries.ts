@@ -47,6 +47,7 @@ export function useProductSuggestions(query: string) {
 
 export function invalidateProducts() {
   void queryClient.invalidateQueries({ queryKey: productKeys.all });
+  void queryClient.invalidateQueries({ queryKey: ["product-activities"] });
   invalidateDashboard();
 }
 
@@ -55,6 +56,39 @@ export const inventoryKeys = {
   stats: ["inventory", "stats"] as const,
   list: (params: InventoryListParams) => ["inventory", "list", params] as const,
 };
+
+export const productActivityKeys = {
+  all: ["product-activities"] as const,
+  list: (params: ProductActivityListParams) =>
+    ["product-activities", "list", params] as const,
+};
+
+export type ProductActivityListParams = {
+  page: number;
+  search?: string;
+  actor?: string;
+  action?: string;
+  productId?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+};
+
+export function useProductActivitiesPaged(
+  params: ProductActivityListParams,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: productActivityKeys.list(params),
+    queryFn: () => api.listProductActivitiesPaged(params),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function invalidateProductActivities() {
+  void queryClient.invalidateQueries({ queryKey: productActivityKeys.all });
+}
 
 export type InventoryListParams = {
   page: number;

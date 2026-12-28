@@ -138,6 +138,37 @@ export type PagedStockMovements = {
   hasPrevPage: boolean;
 };
 
+export type ProductActivityChange = {
+  field: string;
+  label: string;
+  kind: "updated" | "image_added" | "image_replaced" | "image_removed";
+  location?: string;
+  oldValue: unknown;
+  newValue: unknown;
+};
+
+export type ProductActivity = {
+  id: string;
+  productId: string;
+  productName: string;
+  action: "created" | "updated" | "deleted" | "restored";
+  summary: string;
+  changes: ProductActivityChange[];
+  actorId: string;
+  actorName: string;
+  createdAt: string;
+};
+
+export type PagedProductActivities = {
+  data: ProductActivity[];
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
+};
+
 export type StockAdjustmentChange = {
   colorName: string;
   size: string;
@@ -317,6 +348,29 @@ export const api = {
     if (params.from) q.set("from", params.from);
     if (params.to) q.set("to", params.to);
     return request<PagedStockMovements>(`/api/stock-movements?${q}`);
+  },
+
+  listProductActivitiesPaged: (params: {
+    page: number;
+    search?: string;
+    actor?: string;
+    action?: string;
+    productId?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams({
+      page: String(params.page),
+      limit: String(params.limit ?? 50),
+    });
+    if (params.search?.trim()) q.set("search", params.search.trim());
+    if (params.actor?.trim()) q.set("actor", params.actor.trim());
+    if (params.action && params.action !== "all") q.set("action", params.action);
+    if (params.productId) q.set("productId", params.productId);
+    if (params.from) q.set("from", params.from);
+    if (params.to) q.set("to", params.to);
+    return request<PagedProductActivities>(`/api/product-activities?${q}`);
   },
 
   getInventoryStats: () => request<InventoryStats>("/api/stock-movements/stats"),

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FileSpreadsheet, FileText, Loader2 } from "lucide-react";
-import { Button, Checkbox, Input, Label, Modal } from "./ui";
+import { Button, Checkbox, Input, Label, Modal, Select } from "./ui";
 import type { ExportFormat } from "../lib/export";
 
 function toLocalDateInput(date: Date): string {
@@ -29,7 +29,10 @@ function computeRange(
 export type ExportDialogOptions = {
   format: ExportFormat;
   range: { from?: string; to?: string };
+  scope?: string;
 };
+
+export type ExportScopeOption = { value: string; label: string };
 
 type ExportDialogProps = {
   open: boolean;
@@ -40,6 +43,8 @@ type ExportDialogProps = {
   includeStockOption?: boolean;
   includeStock?: boolean;
   onIncludeStockChange?: (value: boolean) => void;
+  scopeOptions?: ExportScopeOption[];
+  defaultScope?: string;
   onExport: (options: ExportDialogOptions) => Promise<void>;
 };
 
@@ -52,19 +57,23 @@ export function ExportDialog({
   includeStockOption = false,
   includeStock = false,
   onIncludeStockChange,
+  scopeOptions,
+  defaultScope,
   onExport,
 }: ExportDialogProps) {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [scope, setScope] = useState(defaultScope ?? scopeOptions?.[0]?.value ?? "");
   const [busy, setBusy] = useState<ExportFormat | null>(null);
 
   useEffect(() => {
     if (open) {
       setFromDate("");
       setToDate("");
+      setScope(defaultScope ?? scopeOptions?.[0]?.value ?? "");
       setBusy(null);
     }
-  }, [open]);
+  }, [open, defaultScope, scopeOptions]);
 
   const today = toLocalDateInput(new Date());
   const rangeInvalid = !!fromDate && !!toDate && fromDate > toDate;
@@ -73,7 +82,11 @@ export function ExportDialog({
     if (busy || rangeInvalid) return;
     setBusy(format);
     try {
-      await onExport({ format, range: computeRange(fromDate, toDate) });
+      await onExport({
+        format,
+        range: computeRange(fromDate, toDate),
+        ...(scope ? { scope } : {}),
+      });
       onClose();
     } catch (err) {
       console.error("[cms] export failed", err);
@@ -125,6 +138,23 @@ export function ExportDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        {scopeOptions && scopeOptions.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="export-scope">Records to export</Label>
+            <Select
+              id="export-scope"
+              value={scope}
+              disabled={!!busy}
+              onChange={(event) => setScope(event.target.value)}
+            >
+              {scopeOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <div className="flex flex-col gap-2">
           <Label>Date range</Label>
           <div className="grid grid-cols-2 gap-3">
@@ -163,7 +193,10 @@ export function ExportDialog({
           )}
         </div>
 
-        {includeStockOption && (
+        {includeStockOption &&
+          (!scopeOptions ||
+            scope === "inventory" ||
+            scope === "all") && (
           <Checkbox
             checked={includeStock}
             onChange={(value) => onIncludeStockChange?.(value)}

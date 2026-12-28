@@ -1,6 +1,6 @@
 import type { CellValue as ExcelCellValue, Workbook, Worksheet } from "exceljs";
 import type { CmsProduct, RecentSale } from "../../data/store-types";
-import type { StockMovement } from "./api";
+import type { ProductActivity, StockMovement } from "./api";
 import { api } from "./api";
 import { parsePrice } from "./receipt";
 
@@ -487,7 +487,7 @@ function writeSummarySheet(
 async function writeWorkbook(
   meta: ReportMeta,
   sheets: ExportSheet[],
-  summary: SummarySection[]
+  summary?: SummarySection[]
 ): Promise<Blob> {
   type ExcelModule = { Workbook: new () => Workbook };
   const mod = (await import("exceljs")) as unknown as ExcelModule & {
@@ -503,7 +503,7 @@ async function writeWorkbook(
   for (const spec of sheets) {
     writeSheet(workbook, spec, meta);
   }
-  writeSummarySheet(workbook, meta, summary);
+  if (summary) writeSummarySheet(workbook, meta, summary);
 
   const buffer = await workbook.xlsx.writeBuffer();
   return new Blob([buffer as unknown as ArrayBuffer], {
@@ -544,6 +544,28 @@ export async function fetchAllStockMovements(params: {
       ...params,
     });
     all.push(...res.data);
+  }
+  return all;
+}
+
+export async function fetchAllProductActivities(params: {
+  from?: string;
+  to?: string;
+  productId?: string;
+}): Promise<ProductActivity[]> {
+  const first = await api.listProductActivitiesPaged({
+    page: 1,
+    limit: FETCH_PAGE_SIZE,
+    ...params,
+  });
+  const all: ProductActivity[] = [...first.data];
+  for (let page = 2; page <= first.totalPages; page += 1) {
+    const result = await api.listProductActivitiesPaged({
+      page,
+      limit: FETCH_PAGE_SIZE,
+      ...params,
+    });
+    all.push(...result.data);
   }
   return all;
 }
@@ -963,6 +985,213 @@ export async function exportInventoryReport(
   }
 
   const blob = await writeWorkbook(meta, sheets, buildInventorySummary(input));
+  downloadBlob(blob, fileName);
+  return fileName;
+}
+
+export type ActivityExportScope = "inventory" | "products" | "all";
+
+export type ActivityExportInput = {
+  storeName: string;
+  range: { from?: string; to?: string };
+  scope: ActivityExportScope;
+  movements: StockMovement[];
+  productActivities: ProductActivity[];
+  currentStock?: CurrentStockRow[];
+};
+
+const PRODUCT_ACTIVITY_COLUMNS: ExportColumn[] = [
+  { header: "Date", width: 22, numFmt: NUM_FMT_DATETIME },
+  { header: "Product", width: 30 },
+  { header: "Activity", width: 46 },
+  { header: "Change details", width: 58 },
+  { header: "Changed by", width: 22 },
+];
+
+function activityChangeDetails(activity: ProductActivity): string {
+  return activity.changes
+    .map((change) => {
+      if (change.kind === "image_added") return `Image added (${change.location})`;
+      if (change.kind === "image_removed") return `Image removed (${change.location})`;
+      if (change.kind === "image_replaced") return `Image replaced (${change.location})`;
+      return `${change.label}: ${formatValueForExport(change.oldValue)} → ${formatValueForExport(change.newValue)}`;
+    })
+    .join("; ");
+}
+
+function formatValueForExport(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.map(formatValueForExport).join(", ");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function buildProductActivitySheet(activities: ProductActivity[]): ExportSheet {
+  return {
+    name: "Product Activity",
+    columns: PRODUCT_ACTIVITY_COLUMNS,
+    rows: activities.map((activity) => [
+      new Date(activity.createdAt),
+      activity.productName,
+      activity.summary,
+      activityChangeDetails(activity),
+      activity.actorName,
+    ]),
+  };
+}
+
+function buildUnifiedActivitySheet(input: ActivityExportInput): ExportSheet {
+  const rows: CellValue[][] = [];
+  for (const movement of input.movements) {
+    rows.push([
+      new Date(movement.createdAt),
+      "Inventory",
+      movement.productName,
+      KIND_LABELS[movement.kind] ?? movement.kind,
+      `${movement.colorName} / ${movement.size}`,
+      movement.prevStock,
+      movement.newStock - movement.prevStock,
+      movement.newStock,
+      movement.reason || "",
+      movement.changedBy || "",
+      movement.ref || "",
+    ]);
+  }
+  for (const activity of input.productActivities) {
+    rows.push([
+      new Date(activity.createdAt),
+      "Product",
+      activity.productName,
+      activity.summary,
+      "",
+      "",
+      "",
+      "",
+      activityChangeDetails(activity),
+      activity.actorName,
+      "",
+    ]);
+  }
+  rows.sort((a, b) => {
+    const first = a[0] instanceof Date ? a[0].getTime() : 0;
+    const second = b[0] instanceof Date ? b[0].getTime() : 0;
+    return second - first;
+  });
+  return {
+    name: "All Activity",
+    columns: [
+      { header: "Date", width: 22, numFmt: NUM_FMT_DATETIME },
+      { header: "Record type", width: 14 },
+      { header: "Product", width: 30 },
+      { header: "Activity", width: 32 },
+      { header: "Variant", width: 22 },
+      { header: "Previous stock", width: 16, numFmt: NUM_FMT_INT },
+      { header: "Stock change", width: 15, numFmt: "+#,##0;-#,##0;0" },
+      { header: "New stock", width: 13, numFmt: NUM_FMT_INT },
+      { header: "Reason / details", width: 55 },
+      { header: "Changed by", width: 22 },
+      { header: "Reference", width: 18 },
+    ],
+    rows,
+  };
+}
+
+async function writeSimpleActivityWorkbook(
+  storeName: string,
+  sheets: ExportSheet[]
+): Promise<Blob> {
+  type ExcelModule = { Workbook: new () => Workbook };
+  const mod = (await import("exceljs")) as unknown as ExcelModule & {
+    default?: ExcelModule;
+  };
+  const ExcelJS = mod.default ?? mod;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = storeName || "Store";
+  workbook.created = new Date();
+  workbook.modified = workbook.created;
+  workbook.title = "Activity Export";
+  workbook.subject = "Inventory and product activity";
+
+  for (const spec of sheets) {
+    const sheet = workbook.addWorksheet(spec.name, {
+      views: [{ state: "frozen", ySplit: 1 }],
+      pageSetup: {
+        paperSize: 9,
+        orientation: "landscape",
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+      },
+    });
+    for (const [index, column] of spec.columns.entries()) {
+      const cell = sheet.getCell(1, index + 1);
+      cell.value = column.header;
+      cell.font = { bold: true, size: 10, color: { argb: "FF1F2937" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F4F6" } };
+      cell.alignment = { vertical: "middle", horizontal: "left" };
+      cell.border = { bottom: { style: "thin", color: { argb: "FFD1D5DB" } } };
+      sheet.getColumn(index + 1).width = column.width;
+    }
+    sheet.getRow(1).height = 22;
+    spec.rows.forEach((row, rowIndex) => {
+      row.forEach((value, columnIndex) => {
+        const cell = sheet.getCell(rowIndex + 2, columnIndex + 1);
+        cell.value = value === undefined ? null : (value as ExcelCellValue);
+        cell.font = { size: 10, color: { argb: "FF111827" } };
+        cell.alignment = {
+          vertical: "top",
+          horizontal: columnAlign(spec.columns[columnIndex]),
+          wrapText: false,
+        };
+        cell.border = { bottom: { style: "hair", color: { argb: "FFE5E7EB" } } };
+        const column = spec.columns[columnIndex];
+        if (column.numFmt && (value instanceof Date || typeof value === "number")) {
+          cell.numFmt = column.numFmt;
+        }
+      });
+    });
+    if (spec.rows.length > 0) {
+      sheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: spec.rows.length + 1, column: spec.columns.length },
+      };
+    }
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Blob([buffer as unknown as ArrayBuffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+}
+
+export async function exportActivityReport(
+  input: ActivityExportInput,
+  format: ExportFormat
+): Promise<string> {
+  const name = input.scope === "all" ? "activity" : `${input.scope}-activity`;
+  const fileName = buildFileName(input.storeName, name, input.range, format);
+  const unifiedSheet = buildUnifiedActivitySheet(input);
+
+  if (format === "csv") {
+    downloadBlob(
+      new Blob([buildCsv(unifiedSheet)], { type: "text/csv;charset=utf-8" }),
+      fileName
+    );
+    return fileName;
+  }
+
+  const sheets: ExportSheet[] =
+    input.scope === "inventory"
+      ? [buildInventorySheet(input.movements)]
+      : input.scope === "products"
+        ? [buildProductActivitySheet(input.productActivities)]
+        : [
+            buildInventorySheet(input.movements),
+            buildProductActivitySheet(input.productActivities),
+          ];
+  if (input.currentStock) sheets.push(buildStockSheet(input.currentStock));
+
+  const blob = await writeSimpleActivityWorkbook(input.storeName, sheets);
   downloadBlob(blob, fileName);
   return fileName;
 }

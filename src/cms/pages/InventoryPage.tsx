@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, Loader2, Search, Boxes } from "lucide-react";
 import { api } from "../lib/api";
 import type { StockMovement } from "../lib/api";
@@ -7,18 +7,25 @@ import { useInventoryStats, useStockMovementsPaged } from "../lib/queries";
 import { usePersistentState } from "../lib/persistedState";
 import { openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
 import { useCms } from "../store/cmsContext";
-import { Badge, Button, Container, Header, Input, MobileList, Select, StatCard } from "../components/ui";
+import { Badge, Button, Container, Header, Input, MobileList, Select, StatCard, Tabs } from "../components/ui";
+import { ProductActivityPanel } from "../components/ProductActivityPanel";
 import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
 import {
+  exportActivityReport,
   buildCurrentStockRows,
-  exportInventoryReport,
   fetchAllProducts,
   fetchAllStockMovements,
+  fetchAllProductActivities,
 } from "../lib/export";
 import { useToast } from "../store/toastContext";
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 350;
+const ACTIVITY_EXPORT_SCOPES = [
+  { value: "inventory", label: "Inventory activity" },
+  { value: "products", label: "Product activity" },
+  { value: "all", label: "All activity" },
+];
 
 const KIND_BADGES: Record<StockMovement["kind"], { label: string; color: "green" | "blue" | "grey" | "red" }> = {
   sale: { label: "Sale", color: "green" },
@@ -57,6 +64,9 @@ function formatMoney(value: number): string {
 export default function InventoryPage() {
   const { settings } = useCms();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activityTab = searchParams.get("tab") === "products" ? "products" : "inventory";
+  const productId = searchParams.get("productId") || undefined;
   const { showToast } = useToast();
   const [page, setPage] = usePersistentState("inventory:page", 1);
   const [query, setQuery] = usePersistentState("inventory:query", "");
@@ -65,35 +75,56 @@ export default function InventoryPage() {
   const [exportOpen, setExportOpen] = useState(false);
   const [includeStock, setIncludeStock] = useState(true);
 
-  const handleExport = async ({ format, range }: ExportDialogOptions) => {
+  const selectActivityTab = (tab: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "products") {
+      next.set("tab", "products");
+    } else {
+      next.delete("tab");
+      next.delete("productId");
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const clearProductActivityFilter = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("productId");
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleExport = async ({ format, range, scope = "inventory" }: ExportDialogOptions) => {
     try {
-      const movements = await fetchAllStockMovements({
-        ...range,
-        search: debouncedQuery,
-        kind: kindFilter,
-      });
-      let currentStock;
-      if (format === "xlsx" && includeStock) {
-        currentStock = buildCurrentStockRows(await fetchAllProducts());
-      }
-      const fileName = await exportInventoryReport(
+      const includesInventory = scope === "inventory" || scope === "all";
+      const includesProducts = scope === "products" || scope === "all";
+      const [movements, productActivities, products] = await Promise.all([
+        includesInventory
+          ? fetchAllStockMovements({
+              ...range,
+              search: debouncedQuery,
+              kind: kindFilter,
+            })
+          : Promise.resolve([]),
+        includesProducts
+          ? fetchAllProductActivities({ ...range, productId })
+          : Promise.resolve([]),
+        format === "xlsx" && includeStock && includesInventory
+          ? fetchAllProducts()
+          : Promise.resolve(null),
+      ]);
+      const currentStock = products ? buildCurrentStockRows(products) : undefined;
+      const fileName = await exportActivityReport(
         {
           storeName: settings.storeName || "Store",
           range,
-          filtersLabel: [
-            kindFilter !== "all" ? `Type: ${KIND_BADGES[kindFilter as StockMovement["kind"]]?.label ?? kindFilter}` : "",
-            debouncedQuery.trim() ? `Search: "${debouncedQuery.trim()}"` : "",
-          ]
-            .filter(Boolean)
-            .join(", ") || undefined,
+          scope: scope as "inventory" | "products" | "all",
           movements,
+          productActivities,
           currentStock,
         },
         format
       );
-      showToast(
-        `Exported ${movements.length} stock change${movements.length === 1 ? "" : "s"} to ${fileName}`
-      );
+      const recordCount = movements.length + productActivities.length;
+      showToast(`Exported ${recordCount} activity record${recordCount === 1 ? "" : "s"} to ${fileName}`);
     } catch (err) {
       console.error("[cms] failed to export inventory", err);
       showToast("Couldn't export inventory. Please try again.", false, "error");
@@ -182,32 +213,57 @@ export default function InventoryPage() {
     <div className="flex flex-col gap-y-3">
       <Header
         title="Inventory"
-        subtitle={`${totalItems} stock change${totalItems === 1 ? "" : "s"} recorded`}
+        subtitle={
+          activityTab === "inventory"
+            ? `${totalItems} stock change${totalItems === 1 ? "" : "s"} recorded`
+            : "Product change history"
+        }
         actions={
           <>
             <Button variant="secondary" size="header" onClick={() => setExportOpen(true)}>
               <Download className="h-4 w-4 shrink-0" />
               Export
             </Button>
-            <Button
-              variant="secondary"
-              size="header"
-              onClick={() => navigate("/cms-admin/sales-history", { state: { from: "inventory" } })}
-            >
-              Sales History
-              <ChevronRight className="h-4 w-4 shrink-0" />
-            </Button>
+            {activityTab === "inventory" && (
+              <Button
+                variant="secondary"
+                size="header"
+                onClick={() => navigate("/cms-admin/sales-history", { state: { from: "inventory" } })}
+              >
+                Sales History
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              </Button>
+            )}
           </>
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {statCards.map((card) => (
-          <StatCard key={card.label} label={card.label} value={card.value} />
-        ))}
-      </div>
+      {activityTab === "inventory" && (
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {statCards.map((card) => (
+            <StatCard key={card.label} label={card.label} value={card.value} />
+          ))}
+        </div>
+      )}
 
       <Container>
+        <div className="px-4 pt-2 sm:px-6">
+          <Tabs
+            items={[
+              { key: "inventory", label: "Inventory Activity" },
+              { key: "products", label: "Product Activity" },
+            ]}
+            active={activityTab}
+            onChange={selectActivityTab}
+          />
+        </div>
+        {activityTab === "products" ? (
+          <ProductActivityPanel
+            productId={productId}
+            onClearProduct={productId ? clearProductActivityFilter : undefined}
+          />
+        ) : (
+          <>
         <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-4 sm:px-6 lg:flex-row lg:items-center">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
@@ -423,17 +479,21 @@ export default function InventoryPage() {
             </Button>
           </div>
         </div>
+          </>
+        )}
       </Container>
 
       <ExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}
-        title="Export Inventory"
-        description="Download stock changes."
-        note="Current filters applied."
+        title="Export Activity"
+        description="Choose which activity records to download."
+        note="Inventory exports use the current inventory search and type filters."
         includeStockOption
         includeStock={includeStock}
         onIncludeStockChange={setIncludeStock}
+        scopeOptions={ACTIVITY_EXPORT_SCOPES}
+        defaultScope={activityTab === "products" ? "products" : "inventory"}
         onExport={handleExport}
       />
     </div>

@@ -109,7 +109,7 @@ export default function BagPage() {
       });
       const message =
         [
-          "Hi! I'd like to inquire about these items:",
+          `Hi! I'd like to inquire about these ${validItems.length === 1 ? "item" : "items"}:`,
           `Ref: ${ref}`,
         ].join("\n") +
         "\n\n" +
