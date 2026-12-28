@@ -17,6 +17,7 @@ type ExportColumn = {
 
 type ExportSheet = {
   name: string;
+  title?: string;
   columns: ExportColumn[];
   rows: CellValue[][];
   totals?: CellValue[];
@@ -47,16 +48,20 @@ const NUM_FMT_DATETIME = "yyyy-mm-dd h:mm AM/PM";
 
 const COLORS = {
   white: "FFFFFFFF",
-  titleFg: "FF111827",
-  titleSubFg: "FF4B5563",
-  accent: "FF374151",
+  brand: "FFEA580C",
+  brandDark: "FF9A3412",
+  brandLight: "FFFFEDD5",
+  brandPale: "FFFFFBF5",
+  titleFg: "FFFFFFFF",
+  titleSubFg: "FF9A3412",
+  accent: "FFEA580C",
   muted: "FF6B7280",
-  headerBg: "FFF3F4F6",
-  headerFg: "FF111827",
-  headerBorder: "FF9CA3AF",
+  headerBg: "FFFFEDD5",
+  headerFg: "FF9A3412",
+  headerBorder: "FFEA580C",
   border: "FFE5E7EB",
-  band: "FFFAFAFA",
-  totalsBg: "FFF3F4F6",
+  band: "FFFFFBF5",
+  totalsBg: "FFFFEDD5",
   baseFg: "FF111827",
 };
 
@@ -206,25 +211,26 @@ function setRowBand(
 function writeTitleBlock(
   sheet: Worksheet,
   meta: ReportMeta,
-  lastCol: number
+  lastCol: number,
+  reportTitle: string = meta.title
 ): number {
   sheet.mergeCells(1, 1, 1, lastCol);
   sheet.getCell(1, 1).value = meta.storeName || "Store";
   setRowBand(sheet, 1, lastCol, {
-    bg: COLORS.white,
+    bg: COLORS.brand,
     font: { bold: true, size: 16, color: { argb: COLORS.titleFg }, name: "Calibri" },
   });
   sheet.getCell(1, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
-  sheet.getRow(1).height = 30;
+  sheet.getRow(1).height = 32;
 
   sheet.mergeCells(2, 1, 2, lastCol);
-  sheet.getCell(2, 1).value = meta.title;
+  sheet.getCell(2, 1).value = reportTitle;
   setRowBand(sheet, 2, lastCol, {
-    bg: COLORS.white,
-    font: { bold: true, size: 11, color: { argb: COLORS.titleSubFg }, name: "Calibri" },
+    bg: COLORS.brandLight,
+    font: { bold: true, size: 12, color: { argb: COLORS.titleSubFg }, name: "Calibri" },
   });
   sheet.getCell(2, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
-  sheet.getRow(2).height = 20;
+  sheet.getRow(2).height = 22;
 
   sheet.mergeCells(3, 1, 3, lastCol);
   sheet.getCell(3, 1).value = `Date range: ${meta.rangeLabel}   •   Generated: ${formatDateTime(meta.generatedAt)}`;
@@ -317,6 +323,7 @@ function writeDataTable(
     currentRow += 1;
   });
 
+
   if (totals) {
     columns.forEach((col, colIndex) => {
       const cell = sheet.getCell(currentRow, colIndex + 1);
@@ -355,7 +362,7 @@ function writeSheet(workbook: Workbook, spec: ExportSheet, meta: ReportMeta): Wo
     },
   });
   const lastCol = spec.columns.length;
-  writeTitleBlock(sheet, meta, lastCol);
+  writeTitleBlock(sheet, meta, lastCol, spec.title ?? meta.title);
   writeDataTable(sheet, 5, spec.columns, spec.rows, spec.totals, { autoFilter: true });
   return sheet;
 }
@@ -394,7 +401,7 @@ function writeSummarySheet(
     sheet.mergeCells(row, 1, row, cols);
     const heading = sheet.getCell(row, 1);
     heading.value = section.heading;
-    heading.font = { bold: true, size: 11, color: { argb: COLORS.baseFg }, name: "Calibri" };
+    heading.font = { bold: true, size: 11, color: { argb: COLORS.brandDark }, name: "Calibri" };
     heading.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
     setRowBand(sheet, row, cols, {
       bg: COLORS.totalsBg,
@@ -646,6 +653,7 @@ function buildSalesSheet(sales: RecentSale[]): ExportSheet {
 
   return {
     name: "Sales",
+    title: "Sales History Report",
     columns: SALES_COLUMNS,
     rows,
     totals: sales.length > 0 ? totals : undefined,
@@ -843,6 +851,7 @@ function buildInventorySheet(movements: StockMovement[]): ExportSheet {
 
   return {
     name: "Stock Changes",
+    title: "Inventory Stock Changes",
     columns: INVENTORY_COLUMNS,
     rows,
     totals: movements.length > 0 ? totals : undefined,
@@ -875,6 +884,7 @@ function buildStockSheet(currentStock: CurrentStockRow[]): ExportSheet {
 
   return {
     name: "Current Stock",
+    title: "Current Stock Report",
     columns: STOCK_COLUMNS,
     rows,
     totals: currentStock.length > 0 ? totals : undefined,
@@ -1029,6 +1039,7 @@ function formatValueForExport(value: unknown): string {
 function buildProductActivitySheet(activities: ProductActivity[]): ExportSheet {
   return {
     name: "Product Activity",
+    title: "Product Activity Report",
     columns: PRODUCT_ACTIVITY_COLUMNS,
     rows: activities.map((activity) => [
       new Date(activity.createdAt),
@@ -1096,74 +1107,6 @@ function buildUnifiedActivitySheet(input: ActivityExportInput): ExportSheet {
   };
 }
 
-async function writeSimpleActivityWorkbook(
-  storeName: string,
-  sheets: ExportSheet[]
-): Promise<Blob> {
-  type ExcelModule = { Workbook: new () => Workbook };
-  const mod = (await import("exceljs")) as unknown as ExcelModule & {
-    default?: ExcelModule;
-  };
-  const ExcelJS = mod.default ?? mod;
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = storeName || "Store";
-  workbook.created = new Date();
-  workbook.modified = workbook.created;
-  workbook.title = "Activity Export";
-  workbook.subject = "Inventory and product activity";
-
-  for (const spec of sheets) {
-    const sheet = workbook.addWorksheet(spec.name, {
-      views: [{ state: "frozen", ySplit: 1 }],
-      pageSetup: {
-        paperSize: 9,
-        orientation: "landscape",
-        fitToPage: true,
-        fitToWidth: 1,
-        fitToHeight: 0,
-      },
-    });
-    for (const [index, column] of spec.columns.entries()) {
-      const cell = sheet.getCell(1, index + 1);
-      cell.value = column.header;
-      cell.font = { bold: true, size: 10, color: { argb: "FF1F2937" } };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F4F6" } };
-      cell.alignment = { vertical: "middle", horizontal: "left" };
-      cell.border = { bottom: { style: "thin", color: { argb: "FFD1D5DB" } } };
-      sheet.getColumn(index + 1).width = column.width;
-    }
-    sheet.getRow(1).height = 22;
-    spec.rows.forEach((row, rowIndex) => {
-      row.forEach((value, columnIndex) => {
-        const cell = sheet.getCell(rowIndex + 2, columnIndex + 1);
-        cell.value = value === undefined ? null : (value as ExcelCellValue);
-        cell.font = { size: 10, color: { argb: "FF111827" } };
-        cell.alignment = {
-          vertical: "top",
-          horizontal: columnAlign(spec.columns[columnIndex]),
-          wrapText: false,
-        };
-        cell.border = { bottom: { style: "hair", color: { argb: "FFE5E7EB" } } };
-        const column = spec.columns[columnIndex];
-        if (column.numFmt && (value instanceof Date || typeof value === "number")) {
-          cell.numFmt = column.numFmt;
-        }
-      });
-    });
-    if (spec.rows.length > 0) {
-      sheet.autoFilter = {
-        from: { row: 1, column: 1 },
-        to: { row: spec.rows.length + 1, column: spec.columns.length },
-      };
-    }
-  }
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new Blob([buffer as unknown as ArrayBuffer], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
-}
-
 export async function exportActivityReport(
   input: ActivityExportInput,
   format: ExportFormat
@@ -1191,7 +1134,18 @@ export async function exportActivityReport(
           ];
   if (input.currentStock) sheets.push(buildStockSheet(input.currentStock));
 
-  const blob = await writeSimpleActivityWorkbook(input.storeName, sheets);
+  const meta: ReportMeta = {
+    storeName: input.storeName,
+    title:
+      input.scope === "inventory"
+        ? "Inventory Activity Report"
+        : input.scope === "products"
+          ? "Product Activity Report"
+          : "Activity Report",
+    rangeLabel: buildRangeLabel(input.range),
+    generatedAt: new Date(),
+  };
+  const blob = await writeWorkbook(meta, sheets);
   downloadBlob(blob, fileName);
   return fileName;
 }

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
-import type { ProductActivityChange } from "../lib/api";
+import type { ProductActivity, ProductActivityChange } from "../lib/api";
 import { useProductActivitiesPaged } from "../lib/queries";
 import { toDateRange } from "../lib/date-range";
 import { DateRangeFilter } from "./DateRangeFilter";
-import { Button, Input, MobileList, Select } from "./ui";
+import { Button, Input, MobileList, Modal, Select } from "./ui";
 
 const PAGE_SIZE = 50;
 
@@ -43,24 +43,22 @@ function changeLabel(change: ProductActivityChange): string {
   return change.label;
 }
 
-function ChangeDetails({ changes }: { changes: ProductActivityChange[] }) {
+function ChangeDetailsButton({
+  changes,
+  onView,
+}: {
+  changes: ProductActivityChange[];
+  onView: () => void;
+}) {
   if (changes.length === 0) return <span className="text-xs text-[var(--fg-muted)]">—</span>;
   return (
-    <details className="text-xs">
-      <summary className="cursor-pointer text-[var(--fg-subtle)] hover:text-[var(--fg-base)]">
-        View {changes.length} change{changes.length === 1 ? "" : "s"}
-      </summary>
-      <div className="mt-2 flex flex-col gap-2">
-        {changes.map((change, index) => (
-          <div key={`${change.field}-${change.location ?? ""}-${index}`} className="min-w-0">
-            <span className="font-medium text-[var(--fg-base)]">{changeLabel(change)}</span>
-            <span className="mt-0.5 block break-words text-[var(--fg-muted)]">
-              {formatValue(change.oldValue)} → {formatValue(change.newValue)}
-            </span>
-          </div>
-        ))}
-      </div>
-    </details>
+    <button
+      type="button"
+      onClick={onView}
+      className="text-left text-xs text-[var(--fg-subtle)] underline-offset-2 hover:text-[var(--fg-base)] hover:underline"
+    >
+      View {changes.length} change{changes.length === 1 ? "" : "s"}
+    </button>
   );
 }
 
@@ -77,6 +75,7 @@ export function ProductActivityPanel({
   const [action, setAction] = useState("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [selectedActivity, setSelectedActivity] = useState<ProductActivity | null>(null);
   const params = useMemo(
     () => ({
       page,
@@ -124,8 +123,8 @@ export function ProductActivityPanel({
             )}
           </div>
         )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="relative min-w-0 xl:col-span-2">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
             <Input
               value={search}
@@ -137,27 +136,31 @@ export function ProductActivityPanel({
               className="pl-8"
             />
           </div>
-          <Input
-            value={actor}
-            onChange={(event) => {
-              setActor(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Filter by admin..."
-          />
-          <Select
-            value={action}
-            onChange={(event) => {
-              setAction(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="all">All activity types</option>
-            <option value="created">Created</option>
-            <option value="updated">Updated</option>
-            <option value="deleted">Deleted</option>
-            <option value="restored">Restored</option>
-          </Select>
+          <div className="w-full shrink-0 lg:w-44">
+            <Input
+              value={actor}
+              onChange={(event) => {
+                setActor(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Filter by admin..."
+            />
+          </div>
+          <div className="w-full shrink-0 lg:w-44">
+            <Select
+              value={action}
+              onChange={(event) => {
+                setAction(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">All activity types</option>
+              <option value="created">Created</option>
+              <option value="updated">Updated</option>
+              <option value="deleted">Deleted</option>
+              <option value="restored">Restored</option>
+            </Select>
+          </div>
           <DateRangeFilter
             fromDate={fromDate}
             toDate={toDate}
@@ -182,9 +185,9 @@ export function ProductActivityPanel({
           <thead>
             <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
               <th className="w-[13%] py-2.5 pl-6 pr-3 font-medium">Date</th>
-              <th className="w-[21%] px-3 py-2.5 font-medium">Product</th>
-              <th className="w-[13%] px-3 py-2.5 font-medium">Activity</th>
-              <th className="w-[38%] px-3 py-2.5 font-medium">Changes</th>
+              <th className="w-[20%] px-3 py-2.5 font-medium">Product</th>
+              <th className="w-[34%] px-3 py-2.5 font-medium">Activity</th>
+              <th className="w-[18%] px-3 py-2.5 font-medium">Changes</th>
               <th className="w-[15%] py-2.5 pl-3 pr-6 font-medium">Performed by</th>
             </tr>
           </thead>
@@ -232,7 +235,10 @@ export function ProductActivityPanel({
                     </span>
                   </td>
                   <td className="px-3 py-3">
-                    <ChangeDetails changes={activity.changes} />
+                    <ChangeDetailsButton
+                      changes={activity.changes}
+                      onView={() => setSelectedActivity(activity)}
+                    />
                   </td>
                   <td className="truncate py-3 pl-3 pr-6 text-sm text-[var(--fg-subtle)]" title={activity.actorName}>
                     {activity.actorName}
@@ -270,7 +276,10 @@ export function ProductActivityPanel({
               <span className="shrink-0 text-xs text-[var(--fg-muted)]">{activity.summary}</span>
             </div>
             <p className="text-sm text-[var(--fg-base)]">{activity.summary}</p>
-            <ChangeDetails changes={activity.changes} />
+            <ChangeDetailsButton
+              changes={activity.changes}
+              onView={() => setSelectedActivity(activity)}
+            />
             <p className="text-xs text-[var(--fg-muted)]">by {activity.actorName}</p>
           </div>
         ))}
@@ -286,21 +295,62 @@ export function ProductActivityPanel({
             size="small"
             disabled={query.isPending || page <= 1}
             onClick={() => setPage((current) => Math.max(1, current - 1))}
-            aria-label="Previous product activity page"
+            aria-label="Previous page"
           >
             <ChevronLeft className="h-4 w-4" />
+            Prev
           </Button>
           <Button
             variant="secondary"
             size="small"
             disabled={query.isPending || page >= totalPages}
             onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-            aria-label="Next product activity page"
+            aria-label="Next page"
           >
+            Next
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
       </div>
+
+      <Modal
+        open={selectedActivity !== null}
+        onClose={() => setSelectedActivity(null)}
+        title="Changes"
+        description={
+          selectedActivity
+            ? `${selectedActivity.productName} · ${formatDateTime(selectedActivity.createdAt)}`
+            : undefined
+        }
+        footer={
+          <Button variant="secondary" size="small" onClick={() => setSelectedActivity(null)}>
+            Close
+          </Button>
+        }
+      >
+        {selectedActivity && (
+          <div className="flex flex-col gap-4">
+            <p className="text-xs text-[var(--fg-muted)]">
+              {selectedActivity.summary} · by {selectedActivity.actorName}
+            </p>
+            <div className="flex flex-col gap-3">
+              {selectedActivity.changes.map((change, index) => (
+                <div
+                  key={`${change.field}-${change.location ?? ""}-${index}`}
+                  className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3"
+                >
+                  <span className="text-sm font-medium text-[var(--fg-base)]">
+                    {changeLabel(change)}
+                  </span>
+                  <span className="mt-1 block break-words text-xs text-[var(--fg-muted)]">
+                    {formatValue(change.oldValue)} → {formatValue(change.newValue)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

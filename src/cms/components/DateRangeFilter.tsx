@@ -53,7 +53,14 @@ export function DateRangeFilter({
       >
         <CalendarDays className="h-4 w-4" />
         Date
-        {active && <span className="text-xs text-[var(--fg-muted)]">Filtered</span>}
+        {active && (
+          <span
+            role="status"
+            aria-label="Date filter active"
+            title="Date filter active"
+            className="h-2 w-2 shrink-0 rounded-full bg-[var(--fg-base)]"
+          />
+        )}
       </Button>
       {open && (
         <div
