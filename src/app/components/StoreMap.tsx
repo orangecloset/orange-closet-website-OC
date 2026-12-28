@@ -23,12 +23,11 @@ export default function StoreMap({ lat, lng, label }: StoreMapProps) {
 
     const map = L.map(container, {
       center: [lat, lng],
-      zoom: 17,
+      zoom: 14,
       scrollWheelZoom: false,
       attributionControl: false,
     });
 
-    // CARTO Positron: a clean, minimal basemap with far fewer POI icons than OSM default.
     L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
       maxZoom: 20,
     }).addTo(map);
@@ -42,7 +41,6 @@ export default function StoreMap({ lat, lng, label }: StoreMapProps) {
 
     L.marker([lat, lng], { icon, title: label ?? "" }).addTo(map);
 
-    // Enable wheel zoom only while interacting with the map so page scrolling isn't hijacked.
     map.on("click focus", () => map.scrollWheelZoom.enable());
     map.on("blur mouseout", () => map.scrollWheelZoom.disable());
 

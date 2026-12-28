@@ -52,7 +52,7 @@ export default function LocationPage() {
             )}
           </div>
           <div className="mt-2 text-[10px] uppercase tracking-widest text-gray-400">
-            © OpenStreetMap contributors © CARTO
+            © OpenStreetMap contributors
           </div>
         </div>
 
