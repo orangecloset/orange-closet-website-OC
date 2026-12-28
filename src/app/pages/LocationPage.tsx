@@ -25,6 +25,9 @@ export default function LocationPage() {
   const googleMapsUrl =
     locationUrl ||
     (hasMap ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : "");
+  const osmUrl = hasMap
+    ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`
+    : "";
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
@@ -51,8 +54,18 @@ export default function LocationPage() {
               </div>
             )}
           </div>
-          <div className="mt-2 text-[10px] uppercase tracking-widest text-gray-400">
-            © OpenStreetMap contributors
+          <div className="mt-2 flex items-center justify-between gap-3 text-[10px] uppercase tracking-widest text-gray-400">
+            <span>© OpenStreetMap contributors</span>
+            {osmUrl && (
+              <a
+                href={osmUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-black transition-colors"
+              >
+                Open in OpenStreetMap
+              </a>
+            )}
           </div>
         </div>
 
