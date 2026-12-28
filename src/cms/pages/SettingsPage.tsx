@@ -20,7 +20,7 @@ import { formatDateTime, randomString } from "../lib/utils";
 import { SortableList, DragHandle } from "../components/SortableList";
 import { LegalSection } from "../components/LegalSection";
 import { RichTextEditor } from "../components/RichTextEditor";
-import { SOCIAL_ICONS } from "../../app/components/social-icons";
+import { SOCIAL_ICONS, normalizeSocialLabel } from "../../app/components/social-icons";
 
 function LinkSection({
   title,
@@ -567,8 +567,9 @@ export default function SettingsPage() {
           <div className="flex flex-col gap-3 px-4 py-4 sm:px-6">
             {SOCIAL_PLATFORMS.map(({ label, Icon }) => {
               const url =
-                settings.socials.find((s) => s.label.toLowerCase() === label.toLowerCase())
-                  ?.url ?? "";
+                settings.socials.find(
+                  (s) => normalizeSocialLabel(s.label) === normalizeSocialLabel(label)
+                )?.url ?? "";
               return (
                 <div key={label} className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
                   <span className="flex w-auto shrink-0 items-center gap-2 text-sm font-medium text-[var(--fg-base)] sm:w-36">
@@ -580,9 +581,9 @@ export default function SettingsPage() {
                     onChange={(e) => {
                       const next = [...settings.socials];
                       const i = next.findIndex(
-                        (s) => s.label.toLowerCase() === label.toLowerCase()
+                        (s) => normalizeSocialLabel(s.label) === normalizeSocialLabel(label)
                       );
-                      if (i >= 0) next[i] = { ...next[i], url: e.target.value };
+                      if (i >= 0) next[i] = { ...next[i], label, url: e.target.value };
                       else next.push({ label, url: e.target.value });
                       set({ socials: next });
                     }}

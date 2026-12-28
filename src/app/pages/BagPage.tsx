@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
+import { BagIcon } from "../components/icons";
 import { colorStock, hasSizeSelector, variantImage } from "../../data/products";
 import { parsePriceValue } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
@@ -148,7 +149,7 @@ export default function BagPage() {
   if (bag.items.length === 0) {
     return (
       <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
-        <ShoppingBag className="w-10 h-10 text-gray-300 mb-5" />
+        <BagIcon className="w-10 h-10 text-gray-300 mb-5" />
         <h1 className="text-2xl sm:text-3xl font-semibold mb-3">
           Your bag is empty
         </h1>
@@ -189,7 +190,7 @@ export default function BagPage() {
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
-                <ShoppingBag className="w-8 h-8 text-gray-300" />
+                <BagIcon className="w-8 h-8 text-gray-300" />
               </div>
             );
             const label = color?.name ?? item.colorName;

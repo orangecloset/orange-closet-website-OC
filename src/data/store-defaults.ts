@@ -60,7 +60,7 @@ export function seedSettings(): SettingsConfig {
       { label: "Facebook", url: "" },
       { label: "Instagram", url: "" },
       { label: "YouTube", url: "" },
-      { label: "Twitter", url: "" },
+      { label: "X/Twitter", url: "" },
       { label: "TikTok", url: "" },
     ],
     copyrightText: "",

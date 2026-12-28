@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, Share2, ShoppingBag, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, X } from "lucide-react";
+import { BagIcon, ShareIcon } from "../components/icons";
 import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
@@ -40,7 +41,7 @@ function GalleryImage({
   if (failed) {
     return (
       <div className={`bg-gray-100 flex items-center justify-center ${className ?? ""}`}>
-        <ShoppingBag className="w-10 h-10 text-gray-300" />
+        <BagIcon className="w-10 h-10 text-gray-300" />
       </div>
     );
   }
@@ -376,6 +377,8 @@ export default function ProductDetailPage() {
   const addedRemainingRef = useRef(0);
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [toastKind, setToastKind] = useState<"added" | "copied">("added");
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const isCustomer = getCatalogMode() === "share";
 
   const variantStock = activeColorObj
@@ -405,6 +408,7 @@ export default function ProductDetailPage() {
     return () => {
       if (addedTimerRef.current !== undefined) window.clearTimeout(addedTimerRef.current);
       if (toastExitTimerRef.current !== undefined) window.clearTimeout(toastExitTimerRef.current);
+      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
 
@@ -506,6 +510,24 @@ export default function ProductDetailPage() {
     );
     setAddedCount(addedQuantity);
     setAdded(true);
+    setToastKind("added");
+    clearToastExitTimer();
+    setToastClosing(false);
+    setToastOpen(true);
+    startAddedTimer(4000);
+  };
+
+  const showCopiedToast = () => {
+    setCopied(true);
+    if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = undefined;
+      setCopied(false);
+    }, 5000);
+    clearAddedTimer();
+    addedRemainingRef.current = 0;
+    setAdded(false);
+    setToastKind("copied");
     clearToastExitTimer();
     setToastClosing(false);
     setToastOpen(true);
@@ -527,13 +549,18 @@ export default function ProductDetailPage() {
       if (!res.ok || !data?.ok || !data.token) return;
       const path = window.location.pathname;
       const url = `${window.location.origin}/catalog/access?t=${encodeURIComponent(data.token)}&p=${encodeURIComponent(path)}`;
-      if (navigator.share && viewport !== "desktop") {
-        await navigator.share({ title: product?.name, url });
-      } else {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 5000);
+      const canNativeShare = typeof navigator.share === "function";
+      if (canNativeShare && viewport !== "desktop") {
+        try {
+          // Pass only the URL so the shared text is the plain link, not a title + link.
+          await navigator.share({ url });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+        }
       }
+      await navigator.clipboard.writeText(url);
+      showCopiedToast();
     } catch {
       // user cancelled or error
     } finally {
@@ -642,21 +669,32 @@ export default function ProductDetailPage() {
   useEffect(() => {
     if (!lightboxOpen) return;
     const scrollY = window.scrollY;
-    const prevRootOverflow = document.documentElement.style.overflow;
+    const body = document.body;
     const prevRootOverscroll = document.documentElement.style.overscrollBehavior;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevBodyOverscroll = document.body.style.overscrollBehavior;
-    const prevBodyPaddingRight = document.body.style.paddingRight;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const prevBodyPaddingRight = body.style.paddingRight;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
 
-    document.documentElement.style.overflow = "hidden";
     document.documentElement.style.overscrollBehavior = "none";
-    document.body.style.overflow = "hidden";
-    document.body.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
     if (scrollbarWidth > 0) {
-      const currentPadding = parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
-      document.body.style.paddingRight = `${currentPadding + scrollbarWidth}px`;
+      const currentPadding = parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${currentPadding + scrollbarWidth}px`;
     }
+    // Pin the page in place instead of setting overflow hidden on <html>, which
+    // resets the scroll position to the top on some mobile browsers.
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
 
     lightboxCloseRef.current?.focus();
 
@@ -681,13 +719,17 @@ export default function ProductDetailPage() {
     };
     window.addEventListener("keydown", handleKey);
     return () => {
-      document.documentElement.style.overflow = prevRootOverflow;
       document.documentElement.style.overscrollBehavior = prevRootOverscroll;
-      document.body.style.overflow = prevBodyOverflow;
-      document.body.style.overscrollBehavior = prevBodyOverscroll;
-      document.body.style.paddingRight = prevBodyPaddingRight;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.paddingRight = prevBodyPaddingRight;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
       window.removeEventListener("keydown", handleKey);
-      window.scrollTo(0, scrollY);
+      window.scrollTo({ top: scrollY, left: 0, behavior: "instant" as ScrollBehavior });
     };
   }, [lightboxOpen, closeLightbox]);
 
@@ -981,7 +1023,7 @@ export default function ProductDetailPage() {
                   </div>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
-                    <ShoppingBag className="w-10 h-10 text-gray-300" />
+                    <BagIcon className="w-10 h-10 text-gray-300" />
                   </div>
                 )}
               </div>
@@ -1041,7 +1083,7 @@ export default function ProductDetailPage() {
                 aria-label="Share this product"
                 className={`shrink-0 mt-1 transition-colors ${copied ? "text-black cursor-default" : sharing ? "opacity-50 cursor-not-allowed" : "text-gray-500 hover:text-black"}`}
               >
-                {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
+                {copied ? <Check className="w-5 h-5" /> : <ShareIcon className="w-5 h-5" />}
               </button>
             )}
           </div>
@@ -1212,7 +1254,7 @@ export default function ProductDetailPage() {
         </section>
       )}
 
-      {toastOpen && (
+      {toastOpen && toastKind === "added" && (
         <Link
           to="/shopping-bag"
           aria-label={`${addedCount} ${addedCount === 1 ? "item" : "items"} added. View bag.`}
@@ -1225,6 +1267,17 @@ export default function ProductDetailPage() {
           <span aria-hidden="true" className="opacity-50">·</span>
           <span className="underline underline-offset-4">View bag</span>
         </Link>
+      )}
+
+      {toastOpen && toastKind === "copied" && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`toast ${toastClosing ? "anim-out pointer-events-none" : "anim-in"} pointer-events-none fixed bottom-4 sm:bottom-6 left-1/2 z-[110] inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 sm:gap-2 whitespace-nowrap border border-black bg-black px-3.5 sm:px-5 py-2.5 sm:py-3 text-[10px] sm:text-xs uppercase tracking-widest text-white shadow-lg`}
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Link copied</span>
+        </div>
       )}
 
       {lightboxIndex !== null && activeImages[lightboxIndex] && (
