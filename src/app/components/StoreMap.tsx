@@ -23,13 +23,14 @@ export default function StoreMap({ lat, lng, label }: StoreMapProps) {
 
     const map = L.map(container, {
       center: [lat, lng],
-      zoom: 16,
+      zoom: 17,
       scrollWheelZoom: false,
       attributionControl: false,
     });
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
+    // CARTO Positron: a clean, minimal basemap with far fewer POI icons than OSM default.
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      maxZoom: 20,
     }).addTo(map);
 
     const icon = L.divIcon({
