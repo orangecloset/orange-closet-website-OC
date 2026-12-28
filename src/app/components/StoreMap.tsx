@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { Map as MapLibreMap, Marker } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 type StoreMapProps = {
   lat: number;
@@ -21,31 +21,38 @@ export default function StoreMap({ lat, lng, label }: StoreMapProps) {
     const container = containerRef.current;
     if (!container) return;
 
-    const map = L.map(container, {
-      center: [lat, lng],
-      zoom: 16,
-      scrollWheelZoom: false,
-      attributionControl: false,
+    const map = new MapLibreMap({
+      container,
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [lng, lat],
+      zoom: 14,
+      scrollZoom: false,
+      attributionControl: { compact: true },
     });
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-    }).addTo(map);
+    map.once("style.load", () => {
+      for (const layer of map.getStyle().layers) {
+        const isStreetName = layer.id.startsWith("highway-name-");
 
-    const icon = L.divIcon({
-      className: "",
-      html: PIN_HTML,
-      iconSize: [32, 42],
-      iconAnchor: [16, 42],
+        if (layer.type === "symbol" && !isStreetName) {
+          map.setLayoutProperty(layer.id, "visibility", "none");
+        }
+      }
     });
 
-    L.marker([lat, lng], { icon, title: label ?? "" }).addTo(map);
+    const markerElement = document.createElement("div");
+    markerElement.innerHTML = PIN_HTML;
+    markerElement.setAttribute("aria-label", label ?? "Store location");
+    markerElement.setAttribute("role", "img");
 
-    // Enable wheel zoom only while interacting with the map so page scrolling isn't hijacked.
-    map.on("click focus", () => map.scrollWheelZoom.enable());
-    map.on("blur mouseout", () => map.scrollWheelZoom.disable());
+    new Marker({ element: markerElement, anchor: "bottom" })
+      .setLngLat([lng, lat])
+      .addTo(map);
 
-    const observer = new ResizeObserver(() => map.invalidateSize());
+    map.on("click", () => map.scrollZoom.enable());
+    map.on("mouseout", () => map.scrollZoom.disable());
+
+    const observer = new ResizeObserver(() => map.resize());
     observer.observe(container);
 
     return () => {
@@ -59,7 +66,7 @@ export default function StoreMap({ lat, lng, label }: StoreMapProps) {
       ref={containerRef}
       className="h-full w-full bg-gray-100"
       role="region"
-      aria-label="Store location map"
+      aria-label="Store location map. Drag to move; click to enable scroll zoom."
     />
   );
 }
