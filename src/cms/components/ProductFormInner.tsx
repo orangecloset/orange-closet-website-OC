@@ -21,6 +21,7 @@ import { StockAdjustModal } from "./StockAdjustModal";
 import { SortableList, DndContainer, SortableItems, DragHandle } from "./SortableList";
 import { RichTextEditor } from "./RichTextEditor";
 import { isEmptyHtml } from "../../lib/richText";
+import { lockBodyScroll } from "../../lib/scroll-lock";
 
 function normalizeHex(value: string): string {
   const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(value.trim());
@@ -310,11 +311,10 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setPreviewImage(null);
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockBodyScroll();
     window.addEventListener("keydown", handleKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       window.removeEventListener("keydown", handleKey);
     };
   }, [previewImage]);
@@ -1213,7 +1213,7 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4 sm:p-8"
+            className="fixed inset-0 z-[100] flex touch-none cursor-zoom-out items-center justify-center overscroll-none bg-black/90 p-4 sm:p-8"
             onClick={() => setPreviewImage(null)}
           >
             <button

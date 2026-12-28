@@ -637,17 +637,26 @@ export default function ProductDetailPage() {
     []
   );
 
+  const lightboxOpen = lightboxIndex !== null;
+
   useEffect(() => {
-    if (lightboxIndex === null) return;
+    if (!lightboxOpen) return;
     const scrollY = window.scrollY;
     const prevRootOverflow = document.documentElement.style.overflow;
+    const prevRootOverscroll = document.documentElement.style.overscrollBehavior;
     const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
     const prevBodyPaddingRight = document.body.style.paddingRight;
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
 
     document.documentElement.style.overflow = "hidden";
+    document.documentElement.style.overscrollBehavior = "none";
     document.body.style.overflow = "hidden";
-    if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
+    document.body.style.overscrollBehavior = "none";
+    if (scrollbarWidth > 0) {
+      const currentPadding = parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
+      document.body.style.paddingRight = `${currentPadding + scrollbarWidth}px`;
+    }
 
     lightboxCloseRef.current?.focus();
 
@@ -673,12 +682,14 @@ export default function ProductDetailPage() {
     window.addEventListener("keydown", handleKey);
     return () => {
       document.documentElement.style.overflow = prevRootOverflow;
+      document.documentElement.style.overscrollBehavior = prevRootOverscroll;
       document.body.style.overflow = prevBodyOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
       document.body.style.paddingRight = prevBodyPaddingRight;
       window.removeEventListener("keydown", handleKey);
       window.scrollTo(0, scrollY);
     };
-  }, [lightboxIndex, closeLightbox]);
+  }, [lightboxOpen, closeLightbox]);
 
   const commitLightboxZoom = useCallback((next: { scale: number; x: number; y: number }) => {
     lightboxZoomRef.current = next;
@@ -1219,7 +1230,7 @@ export default function ProductDetailPage() {
       {lightboxIndex !== null && activeImages[lightboxIndex] && (
         <div
           data-lightbox
-          className={`lightbox fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90 ${
+          className={`lightbox fixed inset-0 z-[100] flex touch-none items-center justify-center overflow-hidden overscroll-none bg-black/90 ${
             lightboxClosing ? "anim-out pointer-events-none" : "anim-in"
           }`}
           onClick={(e) => {

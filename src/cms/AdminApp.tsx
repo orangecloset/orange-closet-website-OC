@@ -10,6 +10,7 @@ import { ToastProvider } from "./components/ui";
 import { useToast } from "./store/toastContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { cn } from "./lib/utils";
+import { useCmsScrollRestoration } from "./lib/scrollRestoration";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import AccountsPage from "./pages/AccountsPage";
@@ -206,6 +207,8 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  useCmsScrollRestoration(mainRef);
   const me = getCmsSession()?.user ?? null;
   const { settings } = useCms();
   const navCollapsed = isDesktop ? collapsed : false;
@@ -371,7 +374,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
           )}
         </div>
 
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-3 sm:p-4">
           <Routes>
             <Route index element={<DashboardPage />} />
             <Route path="sell" element={<SoldPage />} />

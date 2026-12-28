@@ -12,6 +12,7 @@ import { usePersistentState } from "../lib/persistedState";
 import { downloadReceiptPdf, parsePrice, type ReceiptData } from "../lib/receipt";
 import { getCmsSession } from "../store/auth";
 import { productColorCss, variantImage } from "../../data/products";
+import { lockBodyScroll } from "../../lib/scroll-lock";
 import { Badge, Button, Container, Header, Input, Label, MobileList, Modal, Select, SlideToConfirm } from "../components/ui";
 
 const PAGE_SIZE = 30;
@@ -462,11 +463,10 @@ export default function SoldPage() {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setPreviewImage(null);
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockBodyScroll();
     window.addEventListener("keydown", handleKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       window.removeEventListener("keydown", handleKey);
     };
   }, [previewImage]);
@@ -1626,7 +1626,7 @@ export default function SoldPage() {
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4 sm:p-8"
+            className="fixed inset-0 z-[100] flex touch-none cursor-zoom-out items-center justify-center overscroll-none bg-black/90 p-4 sm:p-8"
             onClick={() => setPreviewImage(null)}
           >
             <button
