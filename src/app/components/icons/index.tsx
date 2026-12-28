@@ -3,7 +3,7 @@ import type { SVGProps } from "react";
 function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg
-      viewBox="2 2 20 20"
+      viewBox="3 3 18 18"
       fill="none"
       stroke="currentColor"
       strokeWidth={strokeWidth}
