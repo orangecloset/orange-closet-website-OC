@@ -451,7 +451,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               {headerSubtitle ? <HeaderSubtitleLine text={headerSubtitle} /> : null}
             </Link>
 
-            <div className="flex items-center gap-5">
+            <div className="flex items-center gap-4">
               <button
                 aria-label="Search"
                 aria-expanded={searchOpen}
