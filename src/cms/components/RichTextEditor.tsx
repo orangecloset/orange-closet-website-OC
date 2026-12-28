@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -8,6 +16,7 @@ import {
   ChevronDown,
   Heading,
   Italic,
+  Link2,
   List,
   ListOrdered,
   Redo2,
@@ -17,17 +26,22 @@ import {
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { normalizeRichHtml } from "../../lib/richText";
+import { Button, Input, Label } from "./ui";
 
 function ToolbarButton({
   label,
   active,
   disabled,
+  hasPopup,
+  expanded,
   onClick,
   children,
 }: {
   label: string;
   active?: boolean;
   disabled?: boolean;
+  hasPopup?: "dialog";
+  expanded?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -37,6 +51,8 @@ function ToolbarButton({
       title={label}
       aria-label={label}
       aria-pressed={active}
+      aria-haspopup={hasPopup}
+      aria-expanded={hasPopup ? expanded : undefined}
       disabled={disabled}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
@@ -92,6 +108,26 @@ function toInlineHtml(html: string): string {
     .trim();
 }
 
+function normalizeLinkHref(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../")
+  ) {
+    return trimmed;
+  }
+  const href = /^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const protocol = new URL(href).protocol;
+    return ["http:", "https:", "mailto:", "tel:"].includes(protocol) ? href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function RichTextEditor({
   value,
   onChange,
@@ -112,27 +148,34 @@ export function RichTextEditor({
   const onChangeRef = useRef(onChange);
   const lastHtml = useRef(value);
   const isInline = variant === "inline";
-  const [openMenu, setOpenMenu] = useState<"heading" | "table" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"heading" | "table" | "link" | null>(null);
+  const [linkDialogEditing, setLinkDialogEditing] = useState(false);
+  const [linkHref, setLinkHref] = useState("");
+  const [linkError, setLinkError] = useState("");
+  const linkInputId = useId();
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; left: number }>({
     left: 0,
   });
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const headingMenuRef = useRef<HTMLDivElement>(null);
   const tableMenuRef = useRef<HTMLDivElement>(null);
+  const linkMenuRef = useRef<HTMLDivElement>(null);
   const menuPopRef = useRef<HTMLDivElement>(null);
 
   const placeMenu = useCallback(
-    (trigger: HTMLElement, menu: "heading" | "table", target: HTMLElement) => {
+    (trigger: HTMLElement, menu: "heading" | "table" | "link", target: HTMLElement) => {
       const r = trigger.getBoundingClientRect();
       const estimated =
-        menu === "table" ? 200 : (headingLevels.length + 1) * 32 + 8;
+        menu === "table" ? 200 : menu === "link" ? 180 : (headingLevels.length + 1) * 32 + 8;
+      const width = menu === "table" ? 208 : menu === "link" ? 320 : 160;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
       const openUp =
         r.bottom + 4 + estimated > window.innerHeight - 8 &&
         r.top - 4 - estimated >= 8;
       setMenuPos(
         openUp
-          ? { bottom: window.innerHeight - r.top + 4, left: r.left }
-          : { top: r.bottom + 4, left: r.left }
+          ? { bottom: window.innerHeight - r.top + 4, left }
+          : { top: r.bottom + 4, left }
       );
       setPortalTarget(target);
       setOpenMenu(menu);
@@ -140,12 +183,14 @@ export function RichTextEditor({
     [headingLevels.length]
   );
 
-  const toggleMenu = (menu: "heading" | "table") => {
+  const toggleMenu = (menu: "heading" | "table" | "link") => {
     if (openMenu === menu) {
       setOpenMenu(null);
       return;
     }
-    const trigger = (menu === "heading" ? headingMenuRef : tableMenuRef).current;
+    const trigger = (
+      menu === "heading" ? headingMenuRef : menu === "table" ? tableMenuRef : linkMenuRef
+    ).current;
     if (!trigger) return;
     const target = (trigger.closest(".cms-admin") as HTMLElement) ?? document.body;
     placeMenu(trigger, menu, target);
@@ -214,7 +259,12 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!openMenu) return;
-    const triggerRef = openMenu === "heading" ? headingMenuRef : tableMenuRef;
+    const triggerRef =
+      openMenu === "heading"
+        ? headingMenuRef
+        : openMenu === "table"
+          ? tableMenuRef
+          : linkMenuRef;
     const updatePosition = () => {
       const trigger = triggerRef.current;
       const target = portalTarget;
@@ -228,7 +278,12 @@ export function RichTextEditor({
       setOpenMenu(null);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenMenu(null);
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+        if (openMenu === "link") {
+          linkMenuRef.current?.querySelector("button")?.focus();
+        }
+      }
     };
     document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
@@ -242,11 +297,19 @@ export function RichTextEditor({
     };
   }, [openMenu, portalTarget, placeMenu]);
 
+  useEffect(() => {
+    if (openMenu === "link") {
+      document.getElementById(linkInputId)?.focus();
+    }
+  }, [linkInputId, openMenu]);
+
   const state = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
       bold: current.isActive("bold"),
       italic: current.isActive("italic"),
+      link: current.isActive("link"),
+      hasSelection: !current.state.selection.empty,
       underline: current.isActive("underline"),
       bulletList: current.isActive("bulletList"),
       orderedList: current.isActive("orderedList"),
@@ -259,6 +322,43 @@ export function RichTextEditor({
 
   const runCommand = (command: () => void) => {
     command();
+    setOpenMenu(null);
+  };
+
+  const toggleLinkPopover = () => {
+    if (openMenu === "link") {
+      setOpenMenu(null);
+      return;
+    }
+    const trigger = linkMenuRef.current;
+    if (!trigger) return;
+    const editing = editor.isActive("link");
+    setLinkDialogEditing(editing);
+    setLinkHref(editor.getAttributes("link").href ?? "");
+    setLinkError("");
+    const target = (trigger.closest(".cms-admin") as HTMLElement) ?? document.body;
+    placeMenu(trigger, "link", target);
+  };
+
+  const handleLinkSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const href = normalizeLinkHref(linkHref);
+    if (!href) {
+      setLinkError("Enter a valid URL or relative path.");
+      return;
+    }
+    if (!editor.chain().focus().extendMarkRange("link").setLink({ href }).run()) {
+      setLinkError("Could not apply the link to the selected text.");
+      return;
+    }
+    setOpenMenu(null);
+  };
+
+  const handleRemoveLink = () => {
+    if (!editor.chain().focus().extendMarkRange("link").unsetLink().run()) {
+      setLinkError("Could not remove this link.");
+      return;
+    }
     setOpenMenu(null);
   };
 
@@ -285,6 +385,20 @@ export function RichTextEditor({
         >
           <Italic className="h-3.5 w-3.5" />
         </ToolbarButton>
+        {!isInline && (
+          <div ref={linkMenuRef}>
+            <ToolbarButton
+              label="Link"
+              active={state.link}
+              disabled={!state.link && !state.hasSelection}
+              hasPopup="dialog"
+              expanded={openMenu === "link"}
+              onClick={toggleLinkPopover}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </ToolbarButton>
+          </div>
+        )}
         {isInline && (
           <ToolbarButton
             label="Underline"
@@ -390,10 +504,15 @@ export function RichTextEditor({
         createPortal(
           <div
             ref={menuPopRef}
-            role="menu"
+            role={openMenu === "link" ? "dialog" : "menu"}
+            aria-label={openMenu === "link" ? "Link settings" : undefined}
             className={cn(
               "fixed z-[60] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-1 shadow-[var(--elevation-flyout)]",
-              openMenu === "heading" ? "w-40" : "w-52"
+              openMenu === "heading"
+                ? "w-40"
+                : openMenu === "link"
+                  ? "w-80 max-w-[calc(100vw-1rem)]"
+                  : "w-52"
             )}
             style={menuPos}
           >
@@ -415,7 +534,7 @@ export function RichTextEditor({
                   </MenuItem>
                 ))}
               </>
-            ) : (
+            ) : openMenu === "table" ? (
               <>
                 <MenuItem
                   onClick={() =>
@@ -458,6 +577,57 @@ export function RichTextEditor({
                   Delete table
                 </MenuItem>
               </>
+            ) : (
+              <form onSubmit={handleLinkSubmit} className="flex flex-col gap-3 p-2">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={linkInputId}>Link URL</Label>
+                  <Input
+                    id={linkInputId}
+                    value={linkHref}
+                    onChange={(event) => {
+                      setLinkHref(event.target.value);
+                      setLinkError("");
+                    }}
+                    placeholder="https:// or /page"
+                    autoComplete="url"
+                    autoFocus
+                    aria-invalid={Boolean(linkError)}
+                  />
+                  {linkError && (
+                    <p className="text-xs text-[var(--tag-red-text)]" role="alert">
+                      {linkError}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {linkDialogEditing && (
+                    <Button
+                      variant="danger"
+                      size="small"
+                      type="button"
+                      onClick={handleRemoveLink}
+                    >
+                      Remove link
+                    </Button>
+                  )}
+                  <div className="ml-auto flex gap-2">
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        linkMenuRef.current?.querySelector("button")?.focus();
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button variant="primary" size="small" type="submit">
+                      {linkDialogEditing ? "Save" : "Add link"}
+                    </Button>
+                  </div>
+                </div>
+              </form>
             )}
           </div>,
           portalTarget
