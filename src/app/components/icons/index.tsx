@@ -1,9 +1,9 @@
 import type { SVGProps } from "react";
 
-function IconBase({ strokeWidth = 1.5, children, ...props }: SVGProps<SVGSVGElement>) {
+function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="2 2 20 20"
       fill="none"
       stroke="currentColor"
       strokeWidth={strokeWidth}
