@@ -82,16 +82,6 @@ const KIND_LABELS: Record<StockMovement["kind"], string> = {
   restore: "Restored",
 };
 
-function formatDateTime(date: Date): string {
-  return date.toLocaleString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 function formatLocalDateInput(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -233,7 +223,7 @@ function writeTitleBlock(
   sheet.getRow(2).height = 22;
 
   sheet.mergeCells(3, 1, 3, lastCol);
-  sheet.getCell(3, 1).value = `Date range: ${meta.rangeLabel}   •   Generated: ${formatDateTime(meta.generatedAt)}`;
+  sheet.getCell(3, 1).value = `Date range: ${meta.rangeLabel}`;
   setRowBand(sheet, 3, lastCol, {
     bg: COLORS.white,
     font: { size: 9, color: { argb: COLORS.muted }, name: "Calibri" },
@@ -244,8 +234,7 @@ function writeTitleBlock(
   sheet.getCell(3, 1).alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   sheet.getRow(3).height = 20;
 
-  sheet.getRow(4).height = 6;
-  return 5;
+  return 4;
 }
 
 function writeDataTable(
@@ -351,7 +340,7 @@ function writeDataTable(
 
 function writeSheet(workbook: Workbook, spec: ExportSheet, meta: ReportMeta): Worksheet {
   const sheet = workbook.addWorksheet(spec.name, {
-    views: [{ state: "frozen", ySplit: 5 }],
+    views: [{ state: "frozen", ySplit: 4 }],
     pageSetup: {
       paperSize: 9,
       orientation: "landscape",
@@ -363,7 +352,7 @@ function writeSheet(workbook: Workbook, spec: ExportSheet, meta: ReportMeta): Wo
   });
   const lastCol = spec.columns.length;
   writeTitleBlock(sheet, meta, lastCol, spec.title ?? meta.title);
-  writeDataTable(sheet, 5, spec.columns, spec.rows, spec.totals, { autoFilter: true });
+  writeDataTable(sheet, 4, spec.columns, spec.rows, spec.totals, { autoFilter: true });
   return sheet;
 }
 
@@ -396,7 +385,7 @@ function writeSummarySheet(
   sheet.getColumn(3).width = 16;
   sheet.getColumn(4).width = 16;
 
-  let row = 5;
+  let row = 4;
   for (const section of sections) {
     sheet.mergeCells(row, 1, row, cols);
     const heading = sheet.getCell(row, 1);
@@ -1018,12 +1007,36 @@ const PRODUCT_ACTIVITY_COLUMNS: ExportColumn[] = [
   { header: "Changed by", width: 22 },
 ];
 
+function exportStringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string");
+  }
+  return typeof value === "string" && value ? [value] : [];
+}
+
+function bulletList(urls: string[]): string {
+  return urls.map((url) => `• ${url}`).join("  ");
+}
+
 function activityChangeDetails(activity: ProductActivity): string {
   return activity.changes
     .map((change) => {
-      if (change.kind === "image_added") return `Image added (${change.location})`;
-      if (change.kind === "image_removed") return `Image removed (${change.location})`;
-      if (change.kind === "image_replaced") return `Image replaced (${change.location})`;
+      if (change.field === "images" || change.kind.startsWith("image_")) {
+        const oldUrls = exportStringList(change.oldValue);
+        const newUrls = exportStringList(change.newValue);
+        const removed = oldUrls.filter((url) => !newUrls.includes(url));
+        const added = newUrls.filter((url) => !oldUrls.includes(url));
+        if (change.kind === "image_removed" && removed.length > 0) {
+          return `Image removed (${change.location}): ${bulletList(removed)}`;
+        }
+        if (change.kind === "image_added" && added.length > 0) {
+          return `Image added (${change.location}): ${bulletList(added)}`;
+        }
+        const parts: string[] = [];
+        if (removed.length > 0) parts.push(`Image removed (${change.location}): ${bulletList(removed)}`);
+        if (added.length > 0) parts.push(`Image added (${change.location}): ${bulletList(added)}`);
+        return parts.join("; ");
+      }
       return `${change.label}: ${formatValueForExport(change.oldValue)} → ${formatValueForExport(change.newValue)}`;
     })
     .join("; ");

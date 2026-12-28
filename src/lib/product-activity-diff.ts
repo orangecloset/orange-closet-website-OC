@@ -32,44 +32,98 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
-function imageLocations(colors: unknown): Map<string, string[]> {
-  const locations = new Map<string, string[]>();
-  if (!Array.isArray(colors)) return locations;
+type ColorEntry = {
+  index: number;
+  record: Record<string, unknown>;
+  rawName: string;
+  name: string;
+};
 
-  for (const [colorIndex, rawColor] of colors.entries()) {
-    const color = asRecord(rawColor);
-    const colorName =
-      typeof color.name === "string" && color.name.trim()
-        ? color.name.trim()
-        : `Color ${colorIndex + 1}`;
-    locations.set(`${colorName}::color`, stringArray(color.images));
-
-    if (!Array.isArray(color.sizes)) continue;
-    for (const rawSize of color.sizes) {
-      const size = asRecord(rawSize);
-      if (typeof size.size !== "string") continue;
-      locations.set(`${colorName}::${size.size}`, stringArray(size.images));
-    }
+function colorEntries(colors: unknown): ColorEntry[] {
+  if (!Array.isArray(colors)) return [];
+  const entries: ColorEntry[] = [];
+  for (const [index, rawColor] of colors.entries()) {
+    const record = asRecord(rawColor);
+    const rawName = typeof record.name === "string" ? record.name.trim() : "";
+    entries.push({
+      index,
+      record,
+      rawName,
+      name: rawName || `Color ${index + 1}`,
+    });
   }
-  return locations;
+  return entries;
 }
 
-function variantDetails(colors: unknown): unknown[] {
-  if (!Array.isArray(colors)) return [];
-  return colors.map((rawColor) => {
-    const color = asRecord(rawColor);
-    return {
-      name: color.name ?? null,
-      hex: color.hex ?? null,
-      hexes: color.hexes ?? null,
-      sizes: Array.isArray(color.sizes)
-        ? color.sizes.map((rawSize) => {
-            const size = asRecord(rawSize);
-            return { size: size.size ?? null };
-          })
-        : [],
-    };
-  });
+function matchColorEntries(
+  before: ColorEntry[],
+  after: ColorEntry[]
+): Array<{ before?: ColorEntry; after?: ColorEntry }> {
+  const matchedBefore = new Set<number>();
+  const matchedAfter = new Set<number>();
+  const pairs: Array<{ before?: ColorEntry; after?: ColorEntry }> = [];
+
+  for (const next of after) {
+    if (!next.rawName) continue;
+    const oldIndex = before.findIndex(
+      (entry, index) => !matchedBefore.has(index) && entry.rawName === next.rawName
+    );
+    if (oldIndex === -1) continue;
+    matchedBefore.add(oldIndex);
+    matchedAfter.add(next.index);
+    pairs.push({ before: before[oldIndex], after: next });
+  }
+
+  for (const next of after) {
+    if (matchedAfter.has(next.index)) continue;
+    const oldIndex = before.findIndex(
+      (entry, index) => !matchedBefore.has(index) && entry.index === next.index
+    );
+    matchedAfter.add(next.index);
+    if (oldIndex === -1) {
+      pairs.push({ after: next });
+    } else {
+      matchedBefore.add(oldIndex);
+      pairs.push({ before: before[oldIndex], after: next });
+    }
+  }
+
+  for (const previous of before) {
+    if (!matchedBefore.has(previous.index)) {
+      pairs.push({ before: previous });
+    }
+  }
+
+  return pairs;
+}
+
+function colorPalette(record: Record<string, unknown>): string[] {
+  const hexes = stringArray(record.hexes);
+  if (hexes.length > 0) return hexes;
+  return typeof record.hex === "string" && record.hex ? [record.hex] : [];
+}
+
+function colorSizeNames(record: Record<string, unknown>): string[] {
+  if (!Array.isArray(record.sizes)) return [];
+  const names: string[] = [];
+  for (const rawSize of record.sizes) {
+    const size = asRecord(rawSize);
+    if (typeof size.size === "string" && size.size.trim()) names.push(size.size.trim());
+  }
+  return names;
+}
+
+function formatColorEntry(entry: ColorEntry): string {
+  const palette = colorPalette(entry.record);
+  const sizes = colorSizeNames(entry.record);
+  const parts: string[] = [];
+  if (palette.length > 0) parts.push(palette.join(", "));
+  if (sizes.length > 0) parts.push(sizes.join(", "));
+  return parts.length > 0 ? `${entry.name} (${parts.join(" · ")})` : entry.name;
+}
+
+function variantLabel(base: string, colorName: string): string {
+  return `${base} · ${colorName}`;
 }
 
 function pushIfChanged(
@@ -81,6 +135,34 @@ function pushIfChanged(
 ): void {
   if (stableJson(oldValue) === stableJson(newValue)) return;
   changes.push({ field, label, kind: "updated", oldValue, newValue });
+}
+
+type ColorImageEntry = {
+  key: string;
+  location: string;
+  images: string[];
+};
+
+function colorImageEntries(entry: ColorEntry): ColorImageEntry[] {
+  const result: ColorImageEntry[] = [
+    {
+      key: "color",
+      location: entry.name,
+      images: stringArray(entry.record.images),
+    },
+  ];
+  if (!Array.isArray(entry.record.sizes)) return result;
+  entry.record.sizes.forEach((rawSize, index) => {
+    const size = asRecord(rawSize);
+    const sizeName =
+      typeof size.size === "string" && size.size.trim() ? size.size.trim() : `Size ${index + 1}`;
+    result.push({
+      key: `size:${index}`,
+      location: `${entry.name} / ${sizeName}`,
+      images: stringArray(size.images),
+    });
+  });
+  return result;
 }
 
 export function diffProductActivity(
@@ -114,45 +196,114 @@ export function diffProductActivity(
     );
   }
 
-  pushIfChanged(
-    changes,
-    "variants",
-    "color and variant details",
-    variantDetails(beforeRecord.colors),
-    variantDetails(afterRecord.colors)
+  const colorPairs = matchColorEntries(
+    colorEntries(beforeRecord.colors),
+    colorEntries(afterRecord.colors)
   );
 
-  const oldImages = imageLocations(beforeRecord.colors);
-  const newImages = imageLocations(afterRecord.colors);
-  const locations = new Set([...oldImages.keys(), ...newImages.keys()]);
-  for (const key of locations) {
-    const oldValue = oldImages.get(key) ?? [];
-    const newValue = newImages.get(key) ?? [];
-    if (stableJson(oldValue) === stableJson(newValue)) continue;
-    const separator = key.indexOf("::");
-    const colorName = key.slice(0, separator);
-    const size = key.slice(separator + 2);
-    const location = size === "color" ? colorName : `${colorName} / ${size}`;
-    const newContainsOld = oldValue.every((image) => newValue.includes(image));
-    const oldContainsNew = newValue.every((image) => oldValue.includes(image));
-    const kind =
-      newValue.length > oldValue.length && newContainsOld
-        ? "image_added"
-        : oldValue.length > newValue.length && oldContainsNew
-          ? "image_removed"
-          : oldValue.length === 0
-            ? "image_added"
-            : newValue.length === 0
-              ? "image_removed"
-              : "image_replaced";
-    changes.push({
-      field: "images",
-      label: "images",
-      kind,
-      location,
-      oldValue,
-      newValue,
-    });
+  for (const pair of colorPairs) {
+    const previous = pair.before;
+    const next = pair.after;
+    if (previous && next) {
+      const displayName = next.name || previous.name;
+      if (previous.rawName !== next.rawName) {
+        pushIfChanged(
+          changes,
+          "colors",
+          "color name",
+          previous.rawName || null,
+          next.rawName || null
+        );
+      }
+
+      const oldPalette = colorPalette(previous.record);
+      const newPalette = colorPalette(next.record);
+      if (stableJson(oldPalette) !== stableJson(newPalette)) {
+        if (oldPalette.length <= 1 && newPalette.length <= 1) {
+          pushIfChanged(
+            changes,
+            "colors",
+            variantLabel("color hex", displayName),
+            oldPalette[0] ?? null,
+            newPalette[0] ?? null
+          );
+        } else {
+          pushIfChanged(
+            changes,
+            "colors",
+            variantLabel("color shades", displayName),
+            oldPalette,
+            newPalette
+          );
+        }
+      }
+
+      const oldSizes = colorSizeNames(previous.record);
+      const newSizes = colorSizeNames(next.record);
+      if (stableJson(oldSizes) !== stableJson(newSizes)) {
+        pushIfChanged(
+          changes,
+          "colors",
+          variantLabel("sizes", displayName),
+          oldSizes,
+          newSizes
+        );
+      }
+    } else if (next) {
+      changes.push({
+        field: "colors",
+        label: `color added · ${next.name}`,
+        kind: "updated",
+        oldValue: null,
+        newValue: formatColorEntry(next),
+      });
+    } else if (previous) {
+      changes.push({
+        field: "colors",
+        label: `color removed · ${previous.name}`,
+        kind: "updated",
+        oldValue: formatColorEntry(previous),
+        newValue: null,
+      });
+    }
+  }
+
+  for (const pair of colorPairs) {
+    const oldEntries = pair.before ? colorImageEntries(pair.before) : [];
+    const newEntries = pair.after ? colorImageEntries(pair.after) : [];
+    const keys = new Set([...oldEntries.map((entry) => entry.key), ...newEntries.map((entry) => entry.key)]);
+
+    for (const key of keys) {
+      const oldEntry = oldEntries.find((entry) => entry.key === key);
+      const newEntry = newEntries.find((entry) => entry.key === key);
+      const oldValue = oldEntry?.images ?? [];
+      const newValue = newEntry?.images ?? [];
+      const removed = oldValue.filter((image) => !newValue.includes(image));
+      const added = newValue.filter((image) => !oldValue.includes(image));
+      if (removed.length === 0 && added.length === 0) continue;
+      const location = newEntry?.location ?? oldEntry?.location ?? "images";
+
+      if (removed.length > 0) {
+        changes.push({
+          field: "images",
+          label: "images",
+          kind: "image_removed",
+          location,
+          oldValue: removed,
+          newValue: [],
+        });
+      }
+      if (added.length > 0) {
+        changes.push({
+          field: "images",
+          label: "images",
+          kind: "image_added",
+          location,
+          oldValue: [],
+          newValue: added,
+        });
+      }
+    }
   }
 
   return changes;

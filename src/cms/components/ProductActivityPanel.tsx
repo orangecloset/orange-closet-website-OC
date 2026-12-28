@@ -29,9 +29,50 @@ function formatDateParts(iso: string): { date: string; time: string } {
   };
 }
 
+function toStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string");
+  }
+  return typeof value === "string" && value ? [value] : [];
+}
+
+function looksLikeColorSnapshot(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.name === "string" &&
+    ("hex" in record || "hexes" in record || "sizes" in record)
+  );
+}
+
+function formatColorSnapshot(record: Record<string, unknown>): string {
+  const name = typeof record.name === "string" && record.name.trim() ? record.name.trim() : "Unnamed";
+  const hexes = toStringArray(record.hexes);
+  const palette = hexes.length > 0 ? hexes : toStringArray(record.hex);
+  const sizes = Array.isArray(record.sizes)
+    ? record.sizes
+        .map((rawSize) => {
+          if (!rawSize || typeof rawSize !== "object") return "";
+          const size = (rawSize as Record<string, unknown>).size;
+          return typeof size === "string" ? size : "";
+        })
+        .filter(Boolean)
+    : [];
+  const parts: string[] = [];
+  if (palette.length > 0) parts.push(palette.join(", "));
+  if (sizes.length > 0) parts.push(sizes.join(", "));
+  return parts.length > 0 ? `${name} (${parts.join(" · ")})` : name;
+}
+
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
-  if (Array.isArray(value)) return value.map(formatValue).join(", ");
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.every(looksLikeColorSnapshot)) {
+      return value.map(formatColorSnapshot).join("; ");
+    }
+    return value.map(formatValue).join(", ");
+  }
+  if (looksLikeColorSnapshot(value)) return formatColorSnapshot(value);
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
@@ -41,6 +82,112 @@ function changeLabel(change: ProductActivityChange): string {
   if (change.kind === "image_removed") return `Image removed · ${change.location}`;
   if (change.kind === "image_replaced") return `Image replaced · ${change.location}`;
   return change.label;
+}
+
+function ImageChangeValue({ change }: { change: ProductActivityChange }) {
+  const oldUrls = toStringArray(change.oldValue);
+  const newUrls = toStringArray(change.newValue);
+  const removed = oldUrls.filter((url) => !newUrls.includes(url));
+  const added = newUrls.filter((url) => !oldUrls.includes(url));
+  const showLabels = removed.length > 0 && added.length > 0;
+
+  const list = (urls: string[], label: string) => (
+    <div className="min-w-0">
+      {showLabels && (
+        <span className="mb-0.5 block text-[11px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
+          {label}
+        </span>
+      )}
+      <ul className="list-disc space-y-0.5 pl-4">
+        {urls.map((url, index) => (
+          <li key={`${url}-${index}`} className="break-all text-xs text-[var(--fg-muted)]">
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[var(--fg-base)] hover:underline"
+            >
+              {url}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  return (
+    <div className="mt-1 flex flex-col gap-2">
+      {removed.length > 0 && list(removed, "Removed")}
+      {added.length > 0 && list(added, "Added")}
+    </div>
+  );
+}
+
+function snapshotColorNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => {
+    if (!item || typeof item !== "object") return "";
+    const name = (item as Record<string, unknown>).name;
+    return typeof name === "string" ? name.trim() : "";
+  });
+}
+
+function visibleActivityChanges(changes: ProductActivityChange[]): ProductActivityChange[] {
+  const renames = new Map<string, string>();
+  for (const change of changes) {
+    if (
+      change.field === "colors" &&
+      change.label === "color name" &&
+      typeof change.oldValue === "string" &&
+      typeof change.newValue === "string"
+    ) {
+      renames.set(change.oldValue.trim(), change.newValue.trim());
+    }
+    if (change.field === "variants") {
+      const oldNames = snapshotColorNames(change.oldValue);
+      const newNames = snapshotColorNames(change.newValue);
+      const count = Math.min(oldNames.length, newNames.length);
+      for (let index = 0; index < count; index += 1) {
+        if (oldNames[index] && newNames[index] && oldNames[index] !== newNames[index]) {
+          renames.set(oldNames[index], newNames[index]);
+        }
+      }
+    }
+  }
+  if (renames.size === 0) return changes;
+
+  const skipped = new Set<number>();
+  const imageIndexes = changes
+    .map((change, index) => ({ change, index }))
+    .filter(({ change }) => change.field === "images" || change.kind.startsWith("image_"));
+
+  for (const removed of imageIndexes) {
+    if (removed.change.kind !== "image_removed") continue;
+    const target = renames.get((removed.change.location ?? "").trim());
+    if (!target) continue;
+    const removedUrls = toStringArray(removed.change.oldValue);
+    const newUrls = toStringArray(removed.change.newValue);
+    const removedOnly = removedUrls.filter((url) => !newUrls.includes(url));
+    if (removedOnly.length === 0) continue;
+    for (const added of imageIndexes) {
+      if (added.change.kind !== "image_added") continue;
+      if ((added.change.location ?? "").trim() !== target) continue;
+      const addedOldUrls = toStringArray(added.change.oldValue);
+      const addedUrls = toStringArray(added.change.newValue);
+      const addedOnly = addedUrls.filter((url) => !addedOldUrls.includes(url));
+      if (
+        addedOnly.length === removedOnly.length &&
+        addedOnly.every((url) => removedOnly.includes(url))
+      ) {
+        skipped.add(removed.index);
+        skipped.add(added.index);
+        break;
+      }
+    }
+  }
+
+  if (skipped.size === 0) return changes;
+  return changes.filter((_, index) => !skipped.has(index));
 }
 
 function ChangeDetailsButton({
@@ -211,7 +358,9 @@ export function ProductActivityPanel({
                 </td>
               </tr>
             ) : (
-              activities.map((activity) => (
+              activities.map((activity) => {
+                const visibleChanges = visibleActivityChanges(activity.changes);
+                return (
                 <tr
                   key={activity.id}
                   className="border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
@@ -236,7 +385,7 @@ export function ProductActivityPanel({
                   </td>
                   <td className="px-3 py-3">
                     <ChangeDetailsButton
-                      changes={activity.changes}
+                      changes={visibleChanges}
                       onView={() => setSelectedActivity(activity)}
                     />
                   </td>
@@ -244,7 +393,8 @@ export function ProductActivityPanel({
                     {activity.actorName}
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -277,7 +427,7 @@ export function ProductActivityPanel({
             </div>
             <p className="text-sm text-[var(--fg-base)]">{activity.summary}</p>
             <ChangeDetailsButton
-              changes={activity.changes}
+              changes={visibleActivityChanges(activity.changes)}
               onView={() => setSelectedActivity(activity)}
             />
             <p className="text-xs text-[var(--fg-muted)]">by {activity.actorName}</p>
@@ -334,7 +484,7 @@ export function ProductActivityPanel({
               {selectedActivity.summary} · by {selectedActivity.actorName}
             </p>
             <div className="flex flex-col gap-3">
-              {selectedActivity.changes.map((change, index) => (
+              {visibleActivityChanges(selectedActivity.changes).map((change, index) => (
                 <div
                   key={`${change.field}-${change.location ?? ""}-${index}`}
                   className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3"
@@ -342,9 +492,13 @@ export function ProductActivityPanel({
                   <span className="text-sm font-medium text-[var(--fg-base)]">
                     {changeLabel(change)}
                   </span>
-                  <span className="mt-1 block break-words text-xs text-[var(--fg-muted)]">
-                    {formatValue(change.oldValue)} → {formatValue(change.newValue)}
-                  </span>
+                  {change.field === "images" || change.kind.startsWith("image_") ? (
+                    <ImageChangeValue change={change} />
+                  ) : (
+                    <span className="mt-1 block break-words text-xs text-[var(--fg-muted)]">
+                      {formatValue(change.oldValue)} → {formatValue(change.newValue)}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

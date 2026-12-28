@@ -36,14 +36,17 @@ const after = {
 const changes = diffProductActivity(before, after);
 assert.deepEqual(
   changes.map((change) => change.field),
-  ["name", "price", "sections", "images", "images"]
+  ["name", "price", "sections", "images", "images", "images"]
 );
 assert.deepEqual(
   changes.filter((change) => change.field === "images").map((change) => change.kind),
-  ["image_replaced", "image_removed"]
+  ["image_removed", "image_added", "image_removed"]
 );
+assert.deepEqual(changes.find((change) => change.kind === "image_added")?.newValue, [
+  "red-2.jpg",
+]);
 const summary = summarizeProductActivity(changes);
-assert.equal(summary, "Updated product (5 changes)");
+assert.equal(summary, "Updated product (6 changes)");
 
 const categoryChanges = diffProductActivity(
   { type: "bags", category: "totes", categoryLabel: "Totes" },
@@ -57,6 +60,36 @@ const addedImage = diffProductActivity(
   { colors: [{ name: "Blue", images: ["blue-1.jpg", "blue-2.jpg"] }] }
 );
 assert.equal(addedImage[0]?.kind, "image_added");
+assert.deepEqual(addedImage[0]?.newValue, ["blue-2.jpg"]);
+
+const colorRename = diffProductActivity(
+  {
+    colors: [
+      {
+        name: "Default",
+        hex: "#e5e7eb",
+        images: ["a.jpg", "b.jpg"],
+        sizes: [{ size: "One Size", images: ["c.jpg"] }],
+      },
+    ],
+  },
+  {
+    colors: [
+      {
+        name: "Defaultj",
+        hex: "#b5b9bf",
+        images: ["a.jpg", "b.jpg"],
+        sizes: [{ size: "One Size", images: ["c.jpg"] }],
+      },
+    ],
+  }
+);
+assert.deepEqual(
+  colorRename.map((change) => change.label),
+  ["color name", "color hex · Defaultj"]
+);
+assert.equal(colorRename.some((change) => change.field === "images"), false);
+assert.deepEqual(colorRename.map((change) => change.newValue), ["Defaultj", "#b5b9bf"]);
 
 const stockOnly = diffProductActivity(before, {
   ...before,
