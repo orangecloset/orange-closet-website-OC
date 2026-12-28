@@ -504,6 +504,29 @@ export default function SettingsPage() {
                 placeholder="Branch address shown at the bottom of the footer"
               />
             </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="location-lat">Pin Latitude</Label>
+              <Input
+                id="location-lat"
+                inputMode="decimal"
+                value={settings.locationLat}
+                onChange={(e) => set({ locationLat: e.target.value })}
+                placeholder="e.g. 14.5995"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="location-lng">Pin Longitude</Label>
+              <Input
+                id="location-lng"
+                inputMode="decimal"
+                value={settings.locationLng}
+                onChange={(e) => set({ locationLng: e.target.value })}
+                placeholder="e.g. 120.9842"
+              />
+            </div>
+            <p className="text-xs text-[var(--fg-muted)] lg:col-span-2">
+              Used for the pin on the location page map. Tip: right-click the pin on Google Maps and copy the coordinates.
+            </p>
             <div className="flex flex-col gap-2 lg:col-span-2">
               <Label htmlFor="location-url">Location Link</Label>
               <Input
@@ -512,6 +535,9 @@ export default function SettingsPage() {
                 onChange={(e) => set({ locationUrl: e.target.value })}
                 placeholder="https://maps.google.com/..."
               />
+              <p className="text-xs text-[var(--fg-muted)]">
+                Used for the Google Maps button on the location page.
+              </p>
             </div>
           </div>
         </Container>

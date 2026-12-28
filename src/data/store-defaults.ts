@@ -56,6 +56,8 @@ export function seedSettings(): SettingsConfig {
     messageButtonLabel: "",
     locationText: "",
     locationUrl: "",
+    locationLat: "",
+    locationLng: "",
     socials: [
       { label: "Facebook", url: "" },
       { label: "Instagram", url: "" },

@@ -132,11 +132,7 @@ export default function Footer() {
           {settings.locationText ? (
             <div className="flex items-center gap-2 text-sm">
               <span className="font-bold uppercase text-xs tracking-widest">Location:</span>
-              {settings.locationUrl ? (
-                <a href={settings.locationUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 text-sm hover:text-black transition-colors">{settings.locationText}</a>
-              ) : (
-                <span className="underline underline-offset-2 text-sm">{settings.locationText}</span>
-              )}
+              <Link to="/location" className="underline underline-offset-2 text-sm hover:text-black transition-colors">{settings.locationText}</Link>
             </div>
           ) : (
             <span />

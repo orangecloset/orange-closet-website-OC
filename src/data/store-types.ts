@@ -164,6 +164,8 @@ export type SettingsConfig = {
   messageButtonLabel: string;
   locationText: string;
   locationUrl: string;
+  locationLat: string;
+  locationLng: string;
   socials: FooterSocial[];
   copyrightText: string;
   showShareButton: boolean;

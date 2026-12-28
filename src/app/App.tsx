@@ -11,6 +11,7 @@ import CategoryPage from "./pages/CategoryPage";
 import CollectionPage from "./pages/CollectionPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import AboutPage from "./pages/AboutPage";
+import LocationPage from "./pages/LocationPage";
 import LegalPage from "./pages/LegalPage";
 import BagPage from "./pages/BagPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/products/:productId" element={<ProductDetailPage />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/location" element={<LocationPage />} />
           <Route path="/legal/:slug" element={<LegalPage />} />
           <Route path="/shopping-bag" element={<BagPage />} />
           <Route

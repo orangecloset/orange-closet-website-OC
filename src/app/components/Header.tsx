@@ -451,14 +451,14 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               {headerSubtitle ? <HeaderSubtitleLine text={headerSubtitle} /> : null}
             </Link>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3.5">
               <button
                 aria-label="Search"
                 aria-expanded={searchOpen}
                 onClick={() => setSearchOpen(true)}
                 className="text-gray-500 hover:text-black transition-colors"
               >
-                <SearchIcon className="w-6 h-6" />
+                <SearchIcon className="w-[22px] h-[22px]" />
               </button>
               {isCustomer ? (
                 <Link
@@ -469,7 +469,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                     isBagActive ? "text-black" : "text-gray-500 hover:text-black"
                   }`}
                 >
-                  <BagIcon className="w-6 h-6" />
+                  <BagIcon className="w-[22px] h-[22px]" />
                   {bagHasItems && (
                     <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
                   )}
@@ -481,7 +481,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                     onClick={onShare}
                     className="hidden sm:flex text-gray-500 hover:text-black transition-colors"
                   >
-                    <ShareIcon className="w-6 h-6" />
+                    <ShareIcon className="w-[22px] h-[22px]" />
                   </button>
                 )
               )}
@@ -687,7 +687,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                   onClick={() => { closeMobileMenu(); setTimeout(() => setSearchOpen(true), 200); }}
                   className="text-gray-500 hover:text-black transition-colors"
                 >
-                  <SearchIcon className="w-6 h-6" />
+                  <SearchIcon className="w-[22px] h-[22px]" />
                 </button>
                 {isCustomer && (
                   <Link
@@ -699,9 +699,9 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                       isBagActive ? "text-black" : "text-gray-500 hover:text-black"
                     }`}
                   >
-                    <BagIcon className="w-6 h-6" />
+                    <BagIcon className="w-[22px] h-[22px]" />
                     {bagHasItems && (
-                      <span className="absolute -right-0.5 -top-0.5 w-1.5 h-1.5 rounded-full bg-black" />
+                      <span className="absolute right-0 top-0 w-1.5 h-1.5 rounded-full bg-black" />
                     )}
                   </Link>
                 )}
@@ -712,7 +712,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                     disabled={!showShare}
                     className={`transition-colors ${showShare ? "text-gray-500 hover:text-black" : "text-gray-300 cursor-not-allowed"}`}
                   >
-                    <ShareIcon className="w-6 h-6" />
+                    <ShareIcon className="w-[22px] h-[22px]" />
                   </button>
                 )}
                 <button
@@ -720,7 +720,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                   aria-label="Close menu"
                   className="text-gray-500 hover:text-black transition-colors"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-[22px] h-[22px]" />
                 </button>
               </div>
             </div>
