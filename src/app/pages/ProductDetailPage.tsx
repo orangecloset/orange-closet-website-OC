@@ -17,7 +17,7 @@ import type {
   ReactNode,
 } from "react";
 
-const MAX_LIGHTBOX_ZOOM = 4;
+const MAX_LIGHTBOX_ZOOM = 2;
 
 function GalleryImage({
   src,
@@ -151,6 +151,8 @@ export default function ProductDetailPage() {
   );
   const [imageIndex, setImageIndex] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxClosing, setLightboxClosing] = useState(false);
+  const lightboxCloseTimerRef = useRef<number | undefined>(undefined);
   const lightboxCloseRef = useRef<HTMLButtonElement>(null);
   const [lightboxFade, setLightboxFade] = useState<string | null>(null);
   const lightboxFadeKeyRef = useRef(0);
@@ -604,6 +606,37 @@ export default function ProductDetailPage() {
 
   const showThumbChevrons = isDesktop && activeImages.length > 7;
 
+  const openLightbox = useCallback((index: number) => {
+    if (lightboxCloseTimerRef.current) {
+      window.clearTimeout(lightboxCloseTimerRef.current);
+      lightboxCloseTimerRef.current = undefined;
+    }
+    setLightboxClosing(false);
+    setLightboxIndex(index);
+  }, []);
+
+  const closeLightbox = useCallback(() => {
+    if (lightboxCloseTimerRef.current) {
+      window.clearTimeout(lightboxCloseTimerRef.current);
+    }
+    setLightboxClosing(true);
+    lightboxCloseTimerRef.current = window.setTimeout(() => {
+      setLightboxIndex(null);
+      setLightboxClosing(false);
+      setLightboxFade(null);
+      lightboxCloseTimerRef.current = undefined;
+    }, 300);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (lightboxCloseTimerRef.current) {
+        window.clearTimeout(lightboxCloseTimerRef.current);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (lightboxIndex === null) return;
     const scrollY = window.scrollY;
@@ -622,7 +655,7 @@ export default function ProductDetailPage() {
     const getFocusable = () => lightbox ? Array.from(lightbox.querySelectorAll<HTMLElement>("button, [href], [tabindex]:not([tabindex='-1'])")) : [];
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setLightboxIndex(null); return; }
+      if (e.key === "Escape") { closeLightbox(); return; }
       if (e.key === "ArrowRight") { navigateLightboxRef.current(1); return; }
       if (e.key === "ArrowLeft") { navigateLightboxRef.current(-1); return; }
       if (e.key === "Tab") {
@@ -645,7 +678,7 @@ export default function ProductDetailPage() {
       window.removeEventListener("keydown", handleKey);
       window.scrollTo(0, scrollY);
     };
-  }, [lightboxIndex]);
+  }, [lightboxIndex, closeLightbox]);
 
   const commitLightboxZoom = useCallback((next: { scale: number; x: number; y: number }) => {
     lightboxZoomRef.current = next;
@@ -797,7 +830,7 @@ export default function ProductDetailPage() {
     if (lightboxZoomRef.current.scale > 1) {
       commitLightboxZoom({ scale: 1, x: 0, y: 0 });
     } else {
-      applyLightboxZoom(2.5, e.clientX, e.clientY);
+      applyLightboxZoom(MAX_LIGHTBOX_ZOOM, e.clientX, e.clientY);
     }
   };
 
@@ -911,7 +944,7 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            <div ref={galleryRef} className="order-1 lg:order-2 relative flex-1 bg-[#f5f5f5] cursor-zoom-in" onClick={() => { if (activeImages.length > 0) setLightboxIndex(imageIndex); }}>
+            <div ref={galleryRef} className="order-1 lg:order-2 relative flex-1 bg-[#f5f5f5] cursor-zoom-in" onClick={() => { if (activeImages.length > 0) openLightbox(imageIndex); }}>
               <div className="relative aspect-square sm:aspect-[4/3] lg:aspect-[3/4] w-full overflow-hidden">
                 {activeImages.length > 0 ? (
                   <div
@@ -1186,11 +1219,13 @@ export default function ProductDetailPage() {
       {lightboxIndex !== null && activeImages[lightboxIndex] && (
         <div
           data-lightbox
-          className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90"
+          className={`lightbox fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90 ${
+            lightboxClosing ? "anim-out pointer-events-none" : "anim-in"
+          }`}
           onClick={(e) => {
             if (e.target !== e.currentTarget) return;
             if (lightboxDraggedRef.current) { lightboxDraggedRef.current = false; return; }
-            setLightboxIndex(null);
+            closeLightbox();
           }}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) lightboxDraggedRef.current = false;
@@ -1198,7 +1233,7 @@ export default function ProductDetailPage() {
         >
           <button
             ref={lightboxCloseRef}
-            onClick={() => setLightboxIndex(null)}
+            onClick={closeLightbox}
             className="absolute top-4 right-4 text-white/80 hover:text-white transition-colors z-10"
             aria-label="Close"
           >
@@ -1208,26 +1243,26 @@ export default function ProductDetailPage() {
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(-1); }}
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors z-10"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 -translate-x-[calc(100%+0.375rem)] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white sm:bottom-auto sm:left-4 sm:top-1/2 sm:h-auto sm:w-auto sm:-translate-x-0 sm:-translate-y-1/2 sm:bg-transparent sm:text-gray-400 sm:backdrop-blur-none sm:hover:bg-transparent"
               aria-label="Previous image"
             >
-              <ChevronLeft className="w-10 h-10" />
+              <ChevronLeft className="h-5 w-5 sm:h-10 sm:w-10" />
             </button>
           )}
 
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(1); }}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors z-10"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 translate-x-[0.375rem] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white sm:bottom-auto sm:left-auto sm:right-4 sm:top-1/2 sm:h-auto sm:w-auto sm:translate-x-0 sm:-translate-y-1/2 sm:bg-transparent sm:text-gray-400 sm:backdrop-blur-none sm:hover:bg-transparent"
               aria-label="Next image"
             >
-              <ChevronRight className="w-10 h-10" />
+              <ChevronRight className="h-5 w-5 sm:h-10 sm:w-10" />
             </button>
           )}
 
           <div
             ref={lightboxImageRef}
-            className={`relative max-h-[90vh] max-w-[90vw] touch-none select-none ${
+            className={`relative max-h-[80vh] max-w-[90vw] touch-none select-none sm:max-h-[90vh] ${
               lightboxZoomed ? "cursor-grab" : "cursor-zoom-in"
             }`}
             style={{ transformOrigin: "center center" }}
@@ -1241,7 +1276,9 @@ export default function ProductDetailPage() {
               src={activeImages[lightboxIndex]}
               alt={`${product.name} - ${color.name}`}
               crossOrigin="anonymous"
-              className="max-h-[90vh] max-w-[90vw] object-contain select-none"
+              className={`lightbox-image max-h-[80vh] max-w-[90vw] object-contain select-none sm:max-h-[90vh] ${
+                lightboxClosing ? "" : "anim-in"
+              }`}
               draggable={false}
             />
           </div>
@@ -1252,7 +1289,7 @@ export default function ProductDetailPage() {
               src={lightboxFade}
               alt={`${product.name} - ${color.name}`}
               crossOrigin="anonymous"
-              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[90vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none"
+              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[80vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none sm:max-h-[90vh]"
               style={{ transition: "opacity 350ms ease-out", opacity: 1 }}
               ref={(el) => {
                 if (el) {

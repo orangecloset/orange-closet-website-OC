@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, History, Inbox, Loader2, Search, ShoppingBag, X } from "lucide-react";
 import { useToast } from "../store/toastContext";
@@ -149,6 +150,7 @@ function SaleTicket({
   onCustomerEmailChange,
   onQuantityChange,
   onRemoveLine,
+  onPreviewImage,
   onSubmit,
 }: {
   idPrefix: string;
@@ -171,6 +173,7 @@ function SaleTicket({
   onCustomerEmailChange: (value: string) => void;
   onQuantityChange: (key: string, value: number | "") => void;
   onRemoveLine: (key: string) => void;
+  onPreviewImage: (url: string) => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
   if (lines.length === 0) {
@@ -233,11 +236,19 @@ function SaleTicket({
               <div key={line.key} className="px-4 py-3 sm:px-6 lg:px-4">
                 <div className="flex items-start gap-3">
                   {lineImage ? (
-                    <img
-                      src={lineImage}
-                      alt=""
-                      className="h-10 w-10 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => onPreviewImage(lineImage)}
+                      title="Click to preview"
+                      aria-label={`Preview ${line.product.name} image`}
+                      className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+                    >
+                      <img
+                        src={lineImage}
+                        alt=""
+                        className="h-10 w-10 rounded-md object-cover bg-[var(--bg-subtle)] transition-transform duration-200 hover:scale-105"
+                      />
+                    </button>
                   ) : (
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
                       <ShoppingBag className="h-4 w-4 text-[var(--fg-disabled)]" />
@@ -402,6 +413,7 @@ export default function SoldPage() {
   const [mobileTicketOpen, setMobileTicketOpen] = useState(false);
   const [completedSales, setCompletedSales] = useState<RecentSale[]>([]);
   const [receiptBusyId, setReceiptBusyId] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const [loadRefOpen, setLoadRefOpen] = useState(false);
   const [loadRefInput, setLoadRefInput] = useState("");
@@ -444,6 +456,20 @@ export default function SoldPage() {
     mq.addEventListener('change', handleChange);
     return () => mq.removeEventListener('change', handleChange);
   }, []);
+
+  useEffect(() => {
+    if (!previewImage) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewImage(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [previewImage]);
 
   const resetSaleFields = () => {
     setSoldDate(todayIso());
@@ -789,6 +815,7 @@ export default function SoldPage() {
       onCustomerEmailChange={setCustomerEmail}
       onQuantityChange={updateLineQuantity}
       onRemoveLine={removeLine}
+      onPreviewImage={setPreviewImage}
       onSubmit={handleRecordSubmit}
     />
   );
@@ -1114,11 +1141,22 @@ export default function SoldPage() {
           <form id="add-item-form" onSubmit={handleAddSubmit} className="flex flex-col gap-4">
             <div className="flex items-center gap-3">
               {variantImage(addColor, addSize) ? (
-                <img
-                  src={variantImage(addColor, addSize)}
-                  alt=""
-                  className="h-14 w-14 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
-                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = variantImage(addColor, addSize);
+                    if (url) setPreviewImage(url);
+                  }}
+                  title="Click to preview"
+                  aria-label={`Preview ${addProduct.name} image`}
+                  className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+                >
+                  <img
+                    src={variantImage(addColor, addSize)}
+                    alt=""
+                    className="h-14 w-14 rounded-md object-cover bg-[var(--bg-subtle)] transition-transform duration-200 hover:scale-105"
+                  />
+                </button>
               ) : (
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
                   <ShoppingBag className="h-5 w-5 text-[var(--fg-disabled)]" />
@@ -1440,11 +1478,19 @@ export default function SoldPage() {
             return (
               <div key={line.key} className="flex items-center gap-3 py-2.5">
                 {lineImage ? (
-                  <img
-                    src={lineImage}
-                    alt=""
-                    className="h-12 w-12 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setPreviewImage(lineImage)}
+                    title="Click to preview"
+                    aria-label={`Preview ${line.product.name} image`}
+                    className="shrink-0 cursor-zoom-in overflow-hidden rounded-md outline-none transition-shadow hover:ring-2 hover:ring-[var(--border-base)] focus-visible:ring-2 focus-visible:ring-[var(--fg-base)]"
+                  >
+                    <img
+                      src={lineImage}
+                      alt=""
+                      className="h-12 w-12 rounded-md object-cover bg-[var(--bg-subtle)] transition-transform duration-200 hover:scale-105"
+                    />
+                  </button>
                 ) : (
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
                     <ShoppingBag className="h-5 w-5 text-[var(--fg-disabled)]" />
@@ -1573,6 +1619,32 @@ export default function SoldPage() {
           })}
         </div>
       </Modal>
+
+      {previewImage &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image preview"
+            className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/90 p-4 sm:p-8"
+            onClick={() => setPreviewImage(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImage(null)}
+              aria-label="Close image preview"
+              className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white/80 transition-colors hover:bg-black/70 hover:text-white"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <img
+              src={previewImage}
+              alt=""
+              className="max-h-full max-w-full rounded-md object-contain shadow-2xl"
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
