@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { DateRangeFilter } from "../components/DateRangeFilter";
 import { useCms } from "../store/cmsContext";
 import type { RecentSale } from "../../data/store-types";
 import { api, apiErrorMessage } from "../lib/api";
@@ -12,6 +13,7 @@ import { exportSalesReport, fetchAllSales } from "../lib/export";
 import { invalidateInventory, invalidateProducts } from "../lib/queries";
 import { usePersistentState } from "../lib/persistedState";
 import { useToast } from "../store/toastContext";
+import { toDateRange } from "../lib/date-range";
 
 const PAGE_SIZE = 50;
 
@@ -47,6 +49,8 @@ export default function SalesHistoryPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = usePersistentState("sales-history:page", 1);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -75,7 +79,11 @@ export default function SalesHistoryPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res: PagedSales = await api.listSalesPaged(page, PAGE_SIZE);
+      const res: PagedSales = await api.listSalesPaged(
+        page,
+        PAGE_SIZE,
+        toDateRange(fromDate, toDate)
+      );
       setItems(res.data);
       setTotalItems(res.totalItems);
       setTotalPages(res.totalPages);
@@ -84,7 +92,7 @@ export default function SalesHistoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, fromDate, toDate]);
 
   useEffect(() => {
     void load();
@@ -228,6 +236,17 @@ export default function SalesHistoryPage() {
       />
 
       <Container>
+        <div className="flex justify-end border-b border-[var(--border-subtle)] px-4 py-3 sm:px-6">
+          <DateRangeFilter
+            fromDate={fromDate}
+            toDate={toDate}
+            onChange={(nextFrom, nextTo) => {
+              setFromDate(nextFrom);
+              setToDate(nextTo);
+              setPage(1);
+            }}
+          />
+        </div>
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[960px] table-fixed text-left">
             <thead>
@@ -504,6 +523,7 @@ export default function SalesHistoryPage() {
         onClose={() => setExportOpen(false)}
         title="Export Sales History"
         description="Download sales records."
+        note="Choose the export date range here; the page date filter does not apply."
         onExport={handleExport}
       />
     </div>

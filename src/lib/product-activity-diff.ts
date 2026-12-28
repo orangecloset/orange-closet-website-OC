@@ -96,7 +96,6 @@ export function diffProductActivity(
     ["itemCode", "item code"],
     ["type", "category"],
     ["category", "subcategory"],
-    ["categoryLabel", "subcategory label"],
     ["price", "price"],
     ["compareAtPrice", "compare-at price"],
     ["sizes", "sizes"],
@@ -159,30 +158,7 @@ export function diffProductActivity(
   return changes;
 }
 
-export function summarizeProductActivity(changes: ProductActivityChange[]): string {
-  const updatedFields = changes
-    .filter((change) => change.kind === "updated")
-    .map((change) => change.label);
-  const clauses: string[] = [];
-  if (updatedFields.length > 0) {
-    clauses.push(`Updated ${joinLabels(updatedFields)}`);
-  }
-  for (const change of changes) {
-    if (change.kind === "updated") continue;
-    const verb =
-      change.kind === "image_added"
-        ? "Added"
-        : change.kind === "image_removed"
-          ? "Removed"
-          : "Replaced";
-    clauses.push(`${verb} image for ${change.location}`);
-  }
-  return clauses.join("; ") || "Updated product";
-}
-
-function joinLabels(labels: string[]): string {
-  if (labels.length === 1) return labels[0];
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
-  const last = labels[labels.length - 1];
-  return `${labels.slice(0, -1).join(", ")}, and ${last}`;
+export function summarizeProductActivity(_changes: ProductActivityChange[]): string {
+  const count = _changes.length;
+  return `Updated product (${count} change${count === 1 ? "" : "s"})`;
 }

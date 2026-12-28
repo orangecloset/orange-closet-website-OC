@@ -719,13 +719,6 @@ export function ProductFormInner({ editing }: { editing?: CmsProduct }) {
         subtitle={isEditing ? editing?.id : "Create a new product"}
         actions={
           <>
-            {isEditing && editing?.id && (
-              <Link
-                to={`/cms-admin/inventory?tab=products&productId=${encodeURIComponent(editing.id)}`}
-              >
-                <Button variant="secondary" size="header">Activity</Button>
-              </Link>
-            )}
             <Link to="/cms-admin/products"><Button variant="secondary" size="header">Cancel</Button></Link>
             <Button variant="primary" size="header" form="product-form" type="submit" disabled={saving || uploadTaskCount > 0}>
               {saving ? "Saving…" : uploadTaskCount > 0 ? "Uploading…" : "Save"}

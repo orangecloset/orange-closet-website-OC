@@ -9,6 +9,7 @@ import { openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/rece
 import { useCms } from "../store/cmsContext";
 import { Badge, Button, Container, Header, Input, MobileList, Select, StatCard, Tabs } from "../components/ui";
 import { ProductActivityPanel } from "../components/ProductActivityPanel";
+import { DateRangeFilter } from "../components/DateRangeFilter";
 import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
 import {
   exportActivityReport,
@@ -18,6 +19,7 @@ import {
   fetchAllProductActivities,
 } from "../lib/export";
 import { useToast } from "../store/toastContext";
+import { toDateRange } from "../lib/date-range";
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -72,6 +74,8 @@ export default function InventoryPage() {
   const [query, setQuery] = usePersistentState("inventory:query", "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [kindFilter, setKindFilter] = usePersistentState("inventory:kind", "all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
   const [includeStock, setIncludeStock] = useState(true);
 
@@ -152,6 +156,7 @@ export default function InventoryPage() {
     page,
     search: debouncedQuery,
     kind: kindFilter,
+    ...toDateRange(fromDate, toDate),
     limit: PAGE_SIZE,
   });
   const items = useMemo(() => movementsQuery.data?.data ?? [], [movementsQuery.data]);
@@ -238,13 +243,11 @@ export default function InventoryPage() {
         }
       />
 
-      {activityTab === "inventory" && (
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          {statCards.map((card) => (
-            <StatCard key={card.label} label={card.label} value={card.value} />
-          ))}
-        </div>
-      )}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {statCards.map((card) => (
+          <StatCard key={card.label} label={card.label} value={card.value} />
+        ))}
+      </div>
 
       <Container>
         <div className="px-4 pt-2 sm:px-6">
@@ -294,6 +297,15 @@ export default function InventoryPage() {
               <option value="restore">Restored</option>
             </Select>
           </div>
+          <DateRangeFilter
+            fromDate={fromDate}
+            toDate={toDate}
+            onChange={(nextFrom, nextTo) => {
+              setFromDate(nextFrom);
+              setToDate(nextTo);
+              setPage(1);
+            }}
+          />
         </div>
 
         <div className="hidden overflow-x-auto md:block">
@@ -488,7 +500,7 @@ export default function InventoryPage() {
         onClose={() => setExportOpen(false)}
         title="Export Activity"
         description="Choose which activity records to download."
-        note="Inventory exports use the current inventory search and type filters."
+        note="Inventory exports keep the current search and type filters. Choose the export date range here; page date filters do not apply."
         includeStockOption
         includeStock={includeStock}
         onIncludeStockChange={setIncludeStock}

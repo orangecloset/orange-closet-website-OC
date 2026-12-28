@@ -43,9 +43,14 @@ assert.deepEqual(
   ["image_replaced", "image_removed"]
 );
 const summary = summarizeProductActivity(changes);
-assert.match(summary, /Updated product name, price, and description/);
-assert.match(summary, /Replaced image for Red/);
-assert.match(summary, /Removed image for Red \/ Small/);
+assert.equal(summary, "Updated product (5 changes)");
+
+const categoryChanges = diffProductActivity(
+  { type: "bags", category: "totes", categoryLabel: "Totes" },
+  { type: "bags", category: "crossbody", categoryLabel: "Crossbody" }
+);
+assert.deepEqual(categoryChanges.map((change) => change.field), ["category"]);
+assert.equal(categoryChanges[0]?.label, "subcategory");
 
 const addedImage = diffProductActivity(
   { colors: [{ name: "Blue", images: ["blue-1.jpg"] }] },

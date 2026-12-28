@@ -94,6 +94,8 @@ export type InventoryListParams = {
   page: number;
   search?: string;
   kind?: string;
+  from?: string;
+  to?: string;
   limit?: number;
 };
 

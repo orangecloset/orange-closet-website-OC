@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
-import type { ProductActivity, ProductActivityChange } from "../lib/api";
+import type { ProductActivityChange } from "../lib/api";
 import { useProductActivitiesPaged } from "../lib/queries";
-import { Badge, Button, Input, MobileList, Select } from "./ui";
+import { toDateRange } from "../lib/date-range";
+import { DateRangeFilter } from "./DateRangeFilter";
+import { Button, Input, MobileList, Select } from "./ui";
 
 const PAGE_SIZE = 50;
 
@@ -18,18 +20,20 @@ function formatDateTime(iso: string): string {
   });
 }
 
+function formatDateParts(iso: string): { date: string; time: string } {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return { date: "—", time: "" };
+  return {
+    date: date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }),
+    time: date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
+  };
+}
+
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (Array.isArray(value)) return value.map(formatValue).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
-}
-
-function activityColor(action: ProductActivity["action"]): "green" | "blue" | "grey" | "red" {
-  if (action === "created" || action === "restored") return "green";
-  if (action === "deleted") return "red";
-  if (action === "updated") return "blue";
-  return "grey";
 }
 
 function changeLabel(change: ProductActivityChange): string {
@@ -60,17 +64,6 @@ function ChangeDetails({ changes }: { changes: ProductActivityChange[] }) {
   );
 }
 
-function dateStart(value: string): string | undefined {
-  return value ? new Date(`${value}T00:00:00.000Z`).toISOString() : undefined;
-}
-
-function dateEndExclusive(value: string): string | undefined {
-  if (!value) return undefined;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString();
-}
-
 export function ProductActivityPanel({
   productId,
   onClearProduct,
@@ -82,8 +75,8 @@ export function ProductActivityPanel({
   const [search, setSearch] = useState("");
   const [actor, setActor] = useState("");
   const [action, setAction] = useState("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const params = useMemo(
     () => ({
       page,
@@ -92,10 +85,9 @@ export function ProductActivityPanel({
       actor,
       action,
       productId,
-      from: dateStart(from),
-      to: dateEndExclusive(to),
+      ...toDateRange(fromDate, toDate),
     }),
-    [page, search, actor, action, productId, from, to]
+    [page, search, actor, action, productId, fromDate, toDate]
   );
   const query = useProductActivitiesPaged(params);
   const activities = query.data?.data ?? [];
@@ -112,8 +104,8 @@ export function ProductActivityPanel({
     setSearch("");
     setActor("");
     setAction("all");
-    setFrom("");
-    setTo("");
+    setFromDate("");
+    setToDate("");
     setPage(1);
   };
 
@@ -166,30 +158,17 @@ export function ProductActivityPanel({
             <option value="deleted">Deleted</option>
             <option value="restored">Restored</option>
           </Select>
-          <div className="flex gap-2">
-            <Input
-              type="date"
-              aria-label="Activity from date"
-              max={to || undefined}
-              value={from}
-              onChange={(event) => {
-                setFrom(event.target.value);
-                setPage(1);
-              }}
-            />
-            <Input
-              type="date"
-              aria-label="Activity through date"
-              min={from || undefined}
-              value={to}
-              onChange={(event) => {
-                setTo(event.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
+          <DateRangeFilter
+            fromDate={fromDate}
+            toDate={toDate}
+            onChange={(nextFrom, nextTo) => {
+              setFromDate(nextFrom);
+              setToDate(nextTo);
+              setPage(1);
+            }}
+          />
         </div>
-        {(search || actor || action !== "all" || from || to) && (
+        {(search || actor || action !== "all" || fromDate || toDate) && (
           <div className="flex justify-end">
             <Button variant="ghost" size="small" onClick={resetFilters}>
               Clear filters
@@ -199,13 +178,13 @@ export function ProductActivityPanel({
       </div>
 
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[900px] table-fixed text-left">
+        <table className="w-full min-w-[860px] table-fixed text-left">
           <thead>
             <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
-              <th className="w-[15%] py-2.5 pl-6 pr-3 font-medium">Date</th>
-              <th className="w-[20%] px-3 py-2.5 font-medium">Product</th>
-              <th className="w-[20%] px-3 py-2.5 font-medium">Activity</th>
-              <th className="w-[30%] px-3 py-2.5 font-medium">Changes</th>
+              <th className="w-[13%] py-2.5 pl-6 pr-3 font-medium">Date</th>
+              <th className="w-[21%] px-3 py-2.5 font-medium">Product</th>
+              <th className="w-[13%] px-3 py-2.5 font-medium">Activity</th>
+              <th className="w-[38%] px-3 py-2.5 font-medium">Changes</th>
               <th className="w-[15%] py-2.5 pl-3 pr-6 font-medium">Performed by</th>
             </tr>
           </thead>
@@ -234,8 +213,13 @@ export function ProductActivityPanel({
                   key={activity.id}
                   className="border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
                 >
-                  <td className="whitespace-nowrap py-3 pl-6 pr-3 text-xs text-[var(--fg-muted)]">
-                    {formatDateTime(activity.createdAt)}
+                  <td className="py-3 pl-6 pr-3">
+                    <span className="block whitespace-nowrap text-[13px] leading-5 text-[var(--fg-base)]">
+                      {formatDateParts(activity.createdAt).date}
+                    </span>
+                    <span className="block whitespace-nowrap text-[11px] leading-4 text-[var(--fg-muted)]">
+                      {formatDateParts(activity.createdAt).time}
+                    </span>
                   </td>
                   <td className="px-3 py-3">
                     <span className="block truncate text-sm text-[var(--fg-base)]" title={activity.productName}>
@@ -243,7 +227,9 @@ export function ProductActivityPanel({
                     </span>
                   </td>
                   <td className="px-3 py-3">
-                    <Badge color={activityColor(activity.action)}>{activity.summary}</Badge>
+                    <span className="block truncate text-sm text-[var(--fg-base)]" title={activity.summary}>
+                      {activity.summary}
+                    </span>
                   </td>
                   <td className="px-3 py-3">
                     <ChangeDetails changes={activity.changes} />
@@ -281,7 +267,7 @@ export function ProductActivityPanel({
                 <p className="truncate text-sm font-medium text-[var(--fg-base)]">{activity.productName}</p>
                 <p className="text-xs text-[var(--fg-muted)]">{formatDateTime(activity.createdAt)}</p>
               </div>
-              <Badge color={activityColor(activity.action)}>{activity.action}</Badge>
+              <span className="shrink-0 text-xs text-[var(--fg-muted)]">{activity.summary}</span>
             </div>
             <p className="text-sm text-[var(--fg-base)]">{activity.summary}</p>
             <ChangeDetails changes={activity.changes} />
