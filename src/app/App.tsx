@@ -30,7 +30,7 @@ export default function App() {
   if (locked || !getCatalogToken()) {
     return (
       <Routes>
-        <Route path="/locked-location" element={<LockedLocationPage />} />
+        <Route path="/location" element={<LockedLocationPage />} />
         <Route path="*" element={<CatalogLockScreen />} />
       </Routes>
     );

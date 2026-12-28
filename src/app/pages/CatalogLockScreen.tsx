@@ -62,7 +62,7 @@ export default function CatalogLockScreen() {
       <footer className="absolute inset-x-0 bottom-0 flex justify-center pb-8">
         {locationText && (
           <Link
-            to="/locked-location"
+            to="/location"
             className="px-4 text-xs sm:text-sm text-gray-500 transition-colors hover:text-black"
           >
             {locationText}

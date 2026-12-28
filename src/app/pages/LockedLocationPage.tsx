@@ -63,9 +63,14 @@ export default function LockedLocationPage() {
           Back
         </Link>
 
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-wide uppercase mb-6 sm:mb-8">
-          Location
-        </h1>
+        <div className="mb-6 sm:mb-8">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-wide uppercase">
+            Location
+          </h1>
+          <p className="mt-1 text-xs uppercase tracking-widest text-gray-500">
+            Visit us
+          </p>
+        </div>
 
         {error ? (
           <p role="alert" className="text-sm text-gray-500">
