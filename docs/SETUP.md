@@ -240,6 +240,9 @@ When moving off the testing phase:
 
 - Auth: HMAC-signed bearer tokens (`src/lib/auth.ts`) checked against live
   Neon sessions; roles enforced per endpoint (`admin` vs `super_admin`).
+- Account deletion: a Super Admin deleting an account removes its application
+  user and Neon Auth identity, including dependent sessions and credentials.
+  The email can then be used to create a new account.
 - Rate limiting: Postgres-backed atomic upsert (`rate_limits` table), shared
   across requests. IP comes from Cloudflare's `cf-connecting-ip` header,
   falling back to the right-most `x-forwarded-for` entry. Per-link PIN

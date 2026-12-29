@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { asc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { getAuthUser, isSuperAdmin } from "../lib/auth.js";
+import { clearAuthCache, getAuthUser, isSuperAdmin } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
 import type { Env } from "../env.js";
 
@@ -183,14 +183,33 @@ app.delete("/:id", async (c) => {
 
   try {
     const db = getDb(c.env);
-    const deleted = await db
-      .delete(schema.users)
-      .where(eq(schema.users.id, id))
-      .returning({ role: schema.users.role });
-    if (deleted.length === 0) return c.json({ error: "User not found" }, 404);
-    if (deleted[0].role === "super_admin") {
+    const deleted = await db.execute(sql`
+      with deleted_app_user as (
+        delete from users
+        where id = ${id} and role <> 'super_admin'
+        returning id, role
+      ),
+      deleted_auth_user as (
+        delete from neon_auth."user" auth_user
+        using deleted_app_user
+        where auth_user.id = deleted_app_user.id
+        returning auth_user.id
+      )
+      select deleted_app_user.role
+      from deleted_app_user
+      left join deleted_auth_user on deleted_auth_user.id = deleted_app_user.id
+    `);
+    const deletedUser = deleted.rows[0] as { role: string } | undefined;
+    if (!deletedUser) {
+      const [target] = await db
+        .select({ role: schema.users.role })
+        .from(schema.users)
+        .where(eq(schema.users.id, id));
+      if (!target) return c.json({ error: "User not found" }, 404);
       return c.json({ error: "Super admins cannot be deleted here." }, 400);
     }
+
+    clearAuthCache();
     return c.json({ ok: true });
   } catch (err) {
     console.error("[api/users/:id]", err);

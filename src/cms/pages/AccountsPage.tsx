@@ -115,7 +115,7 @@ export default function AccountsPage() {
     setBusyId(deleteTarget.id);
     try {
       await api.deleteUser(deleteTarget.id);
-      showToast(`${deleteTarget.email} removed.`);
+      showToast(`${deleteTarget.email} deleted.`);
       setDeleteTarget(null);
       await refreshUsers();
     } catch (err) {
@@ -614,13 +614,13 @@ export default function AccountsPage() {
         open={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title="Remove Account"
+        title="Delete Account"
         description={
           deleteTarget
-            ? `Remove ${deleteTarget.email}? They will immediately lose access to the CMS.`
+            ? `Permanently delete ${deleteTarget.email}? They will immediately lose access to the CMS.`
             : ""
         }
-        confirmLabel="Remove"
+        confirmLabel="Delete"
         confirmKeyword={deleteTarget?.name}
       />
 
