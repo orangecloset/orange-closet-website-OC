@@ -50,9 +50,11 @@ api.all("/cron/cloudinary-gc", async (c) => {
   const authHeader = c.req.header("authorization");
   const cronAuthed = Boolean(secret) && authHeader === `Bearer ${secret}`;
 
-  const { getAuthUser } = await import("./lib/auth.js");
-  if (!cronAuthed && !(await getAuthUser(c.env, authHeader))) {
-    return c.json({ error: "Unauthorized" }, 401);
+  const { getAuthUser, isAdminOrAbove } = await import("./lib/auth.js");
+  if (!cronAuthed) {
+    const authUser = await getAuthUser(c.env, authHeader);
+    if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+    if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
   }
 
   try {

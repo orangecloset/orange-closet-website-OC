@@ -417,19 +417,25 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  createUser: (input: { name: string; email: string; password: string }) =>
+  createUser: (input: { name: string; email: string; password: string; role?: "admin" | "staff" }) =>
     request<{ ok: true }>("/api/users", {
       method: "POST",
       body: JSON.stringify(input),
     }),
 
-  setUserRole: (id: string, role: "admin" | "pending") =>
+  setUserRole: (id: string, role: "admin" | "staff") =>
     request<{ ok: true }>(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }),
 
-  updateAccount: (id: string, input: { name?: string; email?: string }) =>
+  setUserBlocked: (id: string, blocked: boolean) =>
+    request<{ ok: true }>(`/api/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ blocked }),
+    }),
+
+  updateAccount: (id: string, input: { name?: string; email?: string; role?: "admin" | "staff" }) =>
     request<{ ok: true }>(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify(input),
@@ -444,5 +450,6 @@ export type CmsUser = {
   email: string;
   name: string;
   role: string;
+  blocked?: boolean;
   createdAt: string;
 };

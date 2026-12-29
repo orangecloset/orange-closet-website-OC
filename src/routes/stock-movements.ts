@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, desc, eq, ilike, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import type { Env } from "../env.js";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -24,8 +24,12 @@ function toApiMovement(r: typeof schema.stockMovements.$inferSelect) {
 }
 
 app.get("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
   const db = getDb(c.env);
 
@@ -95,8 +99,12 @@ app.get("/", async (c) => {
 });
 
 app.get("/stats", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
   const db = getDb(c.env);
 

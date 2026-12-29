@@ -14,6 +14,7 @@ import { invalidateInventory, invalidateProducts } from "../lib/queries";
 import { usePersistentState } from "../lib/persistedState";
 import { useToast } from "../store/toastContext";
 import { toDateRange } from "../lib/date-range";
+import { getCmsSession, isAdminOrAbove } from "../store/auth";
 
 const PAGE_SIZE = 50;
 
@@ -37,6 +38,7 @@ export default function SalesHistoryPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
+  const canManageSales = isAdminOrAbove(getCmsSession()?.role);
   const cameFrom = (location.state as { from?: string } | null)?.from;
   const backTarget =
     cameFrom === "inventory"
@@ -192,27 +194,30 @@ export default function SalesHistoryPage() {
   const renderSaleActions = (sale: RecentSale) => {
     const status = sale.status ?? "completed";
     if (status !== "completed") return null;
-    return (
-      <div onClick={(e) => e.stopPropagation()}>
-        <ActionMenu
-          items={[
+    const items = [
+      ...(canManageSales
+        ? [
             {
               label: "Return or void sale",
               icon: <RotateCcw className="h-4 w-4" />,
               onClick: () => openReturnModal(sale),
             },
-            {
-              label: downloadingId === sale.id ? "Downloading…" : "Download receipt",
-              icon:
-                downloadingId === sale.id ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                ),
-              onClick: () => void handleDownload(sale),
-            },
-          ]}
-        />
+          ]
+        : []),
+      {
+        label: downloadingId === sale.id ? "Downloading…" : "Download receipt",
+        icon:
+          downloadingId === sale.id ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="h-4 w-4" />
+          ),
+        onClick: () => void handleDownload(sale),
+      },
+    ];
+    return (
+      <div onClick={(e) => e.stopPropagation()}>
+        <ActionMenu items={items} />
       </div>
     );
   };
@@ -224,10 +229,12 @@ export default function SalesHistoryPage() {
         subtitle={`${totalItems} sale${totalItems === 1 ? "" : "s"} recorded`}
         actions={
           <>
-            <Button variant="secondary" size="header" onClick={() => setExportOpen(true)}>
-              <Download className="h-4 w-4 shrink-0" />
-              Export
-            </Button>
+            {canManageSales && (
+              <Button variant="secondary" size="header" onClick={() => setExportOpen(true)}>
+                <Download className="h-4 w-4 shrink-0" />
+                Export
+              </Button>
+            )}
             <Button variant="secondary" size="header" onClick={() => navigate(backTarget.to)}>
               {backTarget.label}
             </Button>

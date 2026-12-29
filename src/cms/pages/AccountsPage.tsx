@@ -12,12 +12,14 @@ import {
   Label,
   MobileList,
   Modal,
+  Select,
 } from "../components/ui";
+import { ProfileModal } from "../components/ProfileModal";
 import { api, type CmsUser } from "../lib/api";
 
 const CACHE_TTL_MS = 60_000;
 const accountsCache = { data: null as CmsUser[] | null, ts: 0 };
-import { getCmsSession, updateStoredUser, authClient } from "../store/auth";
+import { getCmsSession, isSuperAdminRole, updateStoredUser } from "../store/auth";
 import { formatDate } from "../lib/utils";
 
 function invalidateAccountsCache() {
@@ -25,7 +27,14 @@ function invalidateAccountsCache() {
   accountsCache.ts = 0;
 }
 
-function roleBadge(role: string) {
+function roleBadge(role: string, blocked = false) {
+  if (blocked || role === "pending") {
+    return (
+      <Badge color="grey" className="min-w-0 sm:min-w-[104px]">
+        Blocked
+      </Badge>
+    );
+  }
   if (role === "super_admin") {
     return (
       <Badge color="orange" className="min-w-0 sm:min-w-[104px]">
@@ -41,8 +50,8 @@ function roleBadge(role: string) {
     );
   }
   return (
-    <Badge color="grey" className="min-w-0 sm:min-w-[104px]">
-      Blocked
+    <Badge color="blue" className="min-w-0 sm:min-w-[104px]">
+      Staff
     </Badge>
   );
 }
@@ -50,7 +59,7 @@ function roleBadge(role: string) {
 export default function AccountsPage() {
   const { showToast } = useToast();
   const me = getCmsSession()?.user ?? null;
-  const isSuperAdmin = me?.role === "super_admin";
+  const isSuperAdmin = isSuperAdminRole(me?.role);
 
   const accountsValid = accountsCache.data && Date.now() - accountsCache.ts < CACHE_TTL_MS;
 
@@ -60,7 +69,12 @@ export default function AccountsPage() {
   const [blockTarget, setBlockTarget] = useState<CmsUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState<{
+    name: string;
+    email: string;
+    password: string;
+    role: "admin" | "staff";
+  }>({ name: "", email: "", password: "", role: "staff" });
   const [createError, setCreateError] = useState("");
   const [creatingBusy, setCreatingBusy] = useState(false);
 
@@ -96,11 +110,11 @@ export default function AccountsPage() {
     await loadUsers(true);
   }, [loadUsers]);
 
-  const handleSetRole = async (user: CmsUser, role: "admin" | "pending") => {
+  const handleSetBlocked = async (user: CmsUser, blocked: boolean) => {
     setBusyId(user.id);
     try {
-      await api.setUserRole(user.id, role);
-      showToast(role === "admin" ? `${user.email} unblocked.` : `${user.email} blocked.`);
+      await api.setUserBlocked(user.id, blocked);
+      showToast(blocked ? `${user.email} blocked.` : `${user.email} unblocked.`);
       await refreshUsers();
     } catch (err) {
       console.error("[cms] failed to update user", err);
@@ -127,7 +141,7 @@ export default function AccountsPage() {
   };
 
   const openCreate = () => {
-    setForm({ name: "", email: "", password: "" });
+    setForm({ name: "", email: "", password: "", role: "staff" });
     setCreateError("");
     setCreating(true);
   };
@@ -141,10 +155,11 @@ export default function AccountsPage() {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
+        ...(isSuperAdmin ? { role: form.role } : {}),
       });
       showToast(`${form.email.trim()} created.`);
       setCreating(false);
-      setForm({ name: "", email: "", password: "" });
+      setForm({ name: "", email: "", password: "", role: "staff" });
       await refreshUsers();
     } catch (err) {
       console.error("[cms] failed to create user", err);
@@ -161,17 +176,26 @@ export default function AccountsPage() {
     }
   };
 
-  const adminCount = users.filter((u) => u.role === "admin").length;
-  const pendingCount = users.filter((u) => u.role === "pending").length;
+  const adminCount = users.filter((u) => u.role === "admin" && !u.blocked).length;
+  const staffCount = users.filter((u) => u.role === "staff" && !u.blocked).length;
+  const blockedCount = users.filter((u) => u.blocked || u.role === "pending").length;
 
   const [editTarget, setEditTarget] = useState<CmsUser | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", email: "" });
+  const [editForm, setEditForm] = useState<{
+    name: string;
+    email: string;
+    role: "admin" | "staff";
+  }>({ name: "", email: "", role: "staff" });
   const [editError, setEditError] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
   const openEditAccount = (u: CmsUser) => {
     setEditTarget(u);
-    setEditForm({ name: u.name, email: u.email });
+    setEditForm({
+      name: u.name,
+      email: u.email,
+      role: u.role === "admin" ? "admin" : "staff",
+    });
     setEditError("");
   };
 
@@ -184,7 +208,12 @@ export default function AccountsPage() {
     setSavingEdit(true);
     setEditError("");
     try {
-      await api.updateAccount(editTarget.id, { name, email });
+      const canEditRole = isSuperAdmin && editTarget.id !== me?.id && editTarget.role !== "super_admin";
+      await api.updateAccount(editTarget.id, {
+        name,
+        email,
+        ...(canEditRole ? { role: editForm.role } : {}),
+      });
       showToast(`${email} updated.`);
       setEditTarget(null);
       await refreshUsers();
@@ -198,208 +227,52 @@ export default function AccountsPage() {
   };
 
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profile, setProfile] = useState({ name: "", email: "", currentPassword: "", newPassword: "" });
-  const [profileError, setProfileError] = useState("");
-  const [savingProfile, setSavingProfile] = useState(false);
-
-  const openProfileEditor = () => {
-    setProfile({ name: me?.name ?? "", email: me?.email ?? "", currentPassword: "", newPassword: "" });
-    setProfileError("");
-    setProfileOpen(true);
-  };
-
-  const handleProfileSave = async () => {
-    if (!me) return;
-    const name = profile.name.trim();
-    const email = profile.email.trim().toLowerCase();
-    const nameChanged = name !== me.name;
-    const emailChanged = email !== me.email.toLowerCase();
-    const wantsPassword = Boolean(profile.newPassword || profile.currentPassword);
-
-    if (!name) return setProfileError("Name is required.");
-    if (!/.+@.+\..+/.test(email)) return setProfileError("A valid email is required.");
-    if (wantsPassword && !profile.currentPassword) {
-      return setProfileError("Enter your current password to change it.");
-    }
-    if (profile.newPassword && profile.newPassword.length < 8) {
-      return setProfileError("New password must be at least 8 characters.");
-    }
-
-    setSavingProfile(true);
-    setProfileError("");
-    try {
-      if (profile.newPassword) {
-        const res = await authClient.changePassword({
-          currentPassword: profile.currentPassword,
-          newPassword: profile.newPassword,
-          revokeOtherSessions: true,
-        });
-        if (res?.error) {
-          throw new Error(res.error.message || "Couldn't change the password. Check your current password.");
-        }
-      }
-      let authNameOk = true;
-      let authEmailOk = true;
-      if (nameChanged) {
-        const res = await authClient.updateUser({ name });
-        authNameOk = !res?.error;
-      }
-      if (emailChanged) {
-        const res = await authClient.changeEmail({ newEmail: email });
-        authEmailOk = !res?.error;
-      }
-      if (!authNameOk || !authEmailOk) {
-        throw new Error(
-          !authEmailOk
-            ? "Couldn't change the email. It may already be in use."
-            : "Couldn't update your sign-in profile."
-        );
-      }
-
-      try {
-        await api.updateOwnProfile({
-          ...(nameChanged ? { name } : {}),
-          ...(emailChanged ? { email } : {}),
-        });
-      } catch {
-        showToast("Saved, but the CMS list couldn't be refreshed. It will sync on next sign-in.");
-      }
-      updateStoredUser({ name, email });
-      await refreshUsers();
-      showToast("Your account has been updated.");
-      setProfileOpen(false);
-    } catch (err) {
-      setProfileError(err instanceof Error ? err.message : "Couldn't save your changes. Please try again.");
-    } finally {
-      setSavingProfile(false);
-    }
-  };
 
   const myAccountButton = (
-    <Button variant="secondary" size="header" onClick={openProfileEditor}>
+    <Button variant="secondary" size="header" onClick={() => setProfileOpen(true)}>
       My Account
     </Button>
   );
 
   const profileModal = (
-    <Modal
+    <ProfileModal
       open={profileOpen}
       onClose={() => setProfileOpen(false)}
-      title="My Account"
-      description="Update your name, email or password."
-      footer={
-        <>
-          <Button variant="secondary" size="small" type="button" onClick={() => setProfileOpen(false)} disabled={savingProfile}>
-            Cancel
-          </Button>
-          <Button variant="primary" size="small" type="button" onClick={handleProfileSave} disabled={savingProfile}>
-            {savingProfile ? "Saving…" : "Save"}
-          </Button>
-        </>
-      }
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleProfileSave();
-        }}
-        className="flex flex-col gap-4"
-      >
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="profile-name">Name</Label>
-          <Input
-            id="profile-name"
-            value={profile.name}
-            onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-            placeholder="Your name"
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="profile-email">Email</Label>
-          <Input
-            id="profile-email"
-            type="email"
-            value={profile.email}
-            onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-            placeholder="you@example.com"
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="profile-current-pass">Current Password</Label>
-          <Input
-            id="profile-current-pass"
-            type="password"
-            value={profile.currentPassword}
-            onChange={(e) => setProfile({ ...profile, currentPassword: e.target.value })}
-            placeholder="Your current password"
-            autoComplete="current-password"
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="profile-new-pass">New Password</Label>
-          <Input
-            id="profile-new-pass"
-            type="password"
-            value={profile.newPassword}
-            onChange={(e) => setProfile({ ...profile, newPassword: e.target.value })}
-            placeholder="New password (at least 8 characters)"
-            autoComplete="new-password"
-          />
-        </div>
-        {profileError && <p className="text-xs text-[var(--tag-red-text)]">{profileError}</p>}
-      </form>
-    </Modal>
+      onSaved={refreshUsers}
+    />
   );
-
-  if (!isSuperAdmin) {
-    return (
-      <div className="flex flex-col gap-y-3">
-        <Header title="Accounts" subtitle="Your CMS account" actions={myAccountButton} />
-        <Container>
-          <div className="px-4 py-4 sm:px-6">
-            <div className="flex flex-col gap-1">
-              <span className="text-sm font-medium text-[var(--fg-base)]">
-                {me?.name}
-                <span className="ml-1.5 text-xs text-[var(--fg-muted)]">(you)</span>
-              </span>
-              <span className="text-sm text-[var(--fg-muted)]">{me?.email}</span>
-            </div>
-            <div className="mt-3">{roleBadge("admin")}</div>
-          </div>
-        </Container>
-        {profileModal}
-      </div>
-    );
-  }
 
   const renderActions = (u: CmsUser) => {
     if (busyId === u.id) {
       return <Loader2 className="h-4 w-4 animate-spin text-[var(--fg-muted)]" />;
     }
-    return (
-      <ActionMenu
-        items={[
-          { label: "Edit", icon: <Pencil className="h-4 w-4" />, onClick: () => openEditAccount(u) },
-          u.role === "pending"
-            ? {
-                label: "Unblock",
-                icon: <Check className="h-4 w-4" />,
-                onClick: () => void handleSetRole(u, "admin"),
-              }
-            : {
-                label: "Block",
-                icon: <Ban className="h-4 w-4" />,
-                onClick: () => setBlockTarget(u),
-              },
-          {
-            label: "Delete",
-            icon: <Trash2 className="h-4 w-4" />,
-            danger: true,
-            onClick: () => setDeleteTarget(u),
-          },
-        ]}
-      />
-    );
+    const isMe = u.id === me?.id;
+    const isBlocked = Boolean(u.blocked || u.role === "pending");
+    const items = [
+      { label: "Edit", icon: <Pencil className="h-4 w-4" />, onClick: () => openEditAccount(u) },
+      ...(!isMe
+        ? [
+            isBlocked
+              ? {
+                  label: "Unblock",
+                  icon: <Check className="h-4 w-4" />,
+                  onClick: () => void handleSetBlocked(u, false),
+                }
+              : {
+                  label: "Block",
+                  icon: <Ban className="h-4 w-4" />,
+                  onClick: () => setBlockTarget(u),
+                },
+            {
+              label: "Delete",
+              icon: <Trash2 className="h-4 w-4" />,
+              danger: true,
+              onClick: () => setDeleteTarget(u),
+            },
+          ]
+        : []),
+    ];
+    return <ActionMenu items={items} />;
   };
 
   return (
@@ -458,7 +331,7 @@ export default function AccountsPage() {
                       <td className="max-w-[220px] truncate px-6 py-3 text-sm text-[var(--fg-base)]">
                         {u.email}
                       </td>
-                      <td className="px-6 py-3">{roleBadge(u.role)}</td>
+                      <td className="px-6 py-3">{roleBadge(u.role, u.blocked)}</td>
                       <td className="whitespace-nowrap px-6 py-3 text-sm text-[var(--fg-muted)]">
                         {formatDate(u.createdAt)}
                       </td>
@@ -499,7 +372,7 @@ export default function AccountsPage() {
                     <p className="mt-0.5 text-xs text-[var(--fg-muted)]">Joined {formatDate(u.createdAt)}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {roleBadge(u.role)}
+                    {roleBadge(u.role, u.blocked)}
                     {!isSuper && renderActions(u)}
                   </div>
                 </div>
@@ -509,8 +382,8 @@ export default function AccountsPage() {
         </MobileList>
 
         <div className="px-4 py-3 text-xs text-[var(--fg-muted)] sm:px-6">
-          {users.length} account{users.length === 1 ? "" : "s"} · {adminCount} admins
-          {pendingCount > 0 ? ` · ${pendingCount} blocked` : ""} · super admin cannot be modified
+          {users.length} account{users.length === 1 ? "" : "s"} · {adminCount} admin{adminCount === 1 ? "" : "s"} · {staffCount} staff
+          {blockedCount > 0 ? ` · ${blockedCount} blocked` : ""} · super admin cannot be modified
         </div>
       </Container>
 
@@ -518,7 +391,11 @@ export default function AccountsPage() {
         open={creating}
         onClose={() => setCreating(false)}
         title="Add Account"
-        description="Creates an admin account that can sign in right away."
+        description={
+          isSuperAdmin
+            ? "Creates an Admin or Staff account that can sign in right away."
+            : "Creates a Staff account that can sign in right away."
+        }
         footer={
           <>
             <Button variant="secondary" size="small" type="button" onClick={() => setCreating(false)} disabled={creatingBusy}>
@@ -566,6 +443,21 @@ export default function AccountsPage() {
               autoComplete="new-password"
             />
           </div>
+          {isSuperAdmin && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="acc-role">Role</Label>
+              <Select
+                id="acc-role"
+                value={form.role}
+                onChange={(e) =>
+                  setForm({ ...form, role: e.target.value === "admin" ? "admin" : "staff" })
+                }
+              >
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+              </Select>
+            </div>
+          )}
           {createError && <p className="text-xs text-[var(--tag-red-text)]">{createError}</p>}
         </form>
       </Modal>
@@ -604,6 +496,21 @@ export default function AccountsPage() {
               onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
             />
           </div>
+          {isSuperAdmin && editTarget && editTarget.id !== me?.id && editTarget.role !== "super_admin" && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="edit-role">Role</Label>
+              <Select
+                id="edit-role"
+                value={editForm.role}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, role: e.target.value === "admin" ? "admin" : "staff" })
+                }
+              >
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+              </Select>
+            </div>
+          )}
           {editError && <p className="text-xs text-[var(--tag-red-text)]">{editError}</p>}
         </div>
       </Modal>
@@ -628,7 +535,7 @@ export default function AccountsPage() {
         open={blockTarget !== null}
         onClose={() => setBlockTarget(null)}
         onConfirm={() => {
-          if (blockTarget) void handleSetRole(blockTarget, "pending");
+          if (blockTarget) void handleSetBlocked(blockTarget, true);
         }}
         title="Block Account"
         description={

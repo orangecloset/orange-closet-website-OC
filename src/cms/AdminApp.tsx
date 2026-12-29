@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Route, Routes, Link, useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes } from "lucide-react";
-import { isAuthenticated, logout, getCmsSession } from "./store/auth";
+import { NavLink, Navigate, Route, Routes, Link, useNavigate, useLocation } from "react-router-dom";
+import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes, User } from "lucide-react";
+import { isAuthenticated, logout, getCmsSession, isAdminOrAbove } from "./store/auth";
+import { ProfileModal } from "./components/ProfileModal";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queries";
 import { CmsProvider } from "./store/cmsStore";
@@ -30,21 +31,29 @@ const NAV_SECTIONS = [
   {
     label: "Main",
     items: [
-      { label: "Dashboard", to: "/cms-admin", icon: LayoutDashboard, end: true },
-      { label: "Sell", to: "/cms-admin/sell", icon: ShoppingBag, end: false },
-      { label: "Products", to: "/cms-admin/products", icon: Package, end: false },
-      { label: "Inventory", to: "/cms-admin/inventory", icon: Boxes, end: false },
-      { label: "Categories", to: "/cms-admin/categories", icon: Tags, end: false },
+      { label: "Dashboard", to: "/cms-admin", icon: LayoutDashboard, end: true, staffAllowed: true },
+      { label: "Sell", to: "/cms-admin/sell", icon: ShoppingBag, end: false, staffAllowed: true },
+      { label: "Products", to: "/cms-admin/products", icon: Package, end: false, staffAllowed: true },
+      { label: "Inventory", to: "/cms-admin/inventory", icon: Boxes, end: false, staffAllowed: false },
+      { label: "Categories", to: "/cms-admin/categories", icon: Tags, end: false, staffAllowed: false },
     ],
   },
   {
     label: "Content",
     items: [
-      { label: "Homepage", to: "/cms-admin/homepage", icon: Home, end: false },
-      { label: "About", to: "/cms-admin/about", icon: Info, end: false },
+      { label: "Homepage", to: "/cms-admin/homepage", icon: Home, end: false, staffAllowed: false },
+      { label: "About", to: "/cms-admin/about", icon: Info, end: false, staffAllowed: false },
     ],
   },
 ];
+
+function RequireAdmin({ children }: { children: React.ReactNode }) {
+  const role = getCmsSession()?.user?.role;
+  if (!isAdminOrAbove(role)) {
+    return <Navigate to="/cms-admin" replace />;
+  }
+  return <>{children}</>;
+}
 
 const SETTINGS_ITEM = { label: "Settings", to: "/cms-admin/settings", icon: Settings, end: false };
 const ACCOUNTS_ITEM = { label: "Accounts", to: "/cms-admin/accounts", icon: Users, end: false };
@@ -207,9 +216,12 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [, setProfileTick] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
   useCmsScrollRestoration(mainRef);
   const me = getCmsSession()?.user ?? null;
+  const canAccessAdmin = isAdminOrAbove(me?.role);
   const { settings } = useCms();
   const navCollapsed = isDesktop ? collapsed : false;
 
@@ -314,19 +326,48 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <nav className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
-          {NAV_SECTIONS.map((section) => (
-            <div key={section.label} className="flex flex-col gap-0.5">
-              <SidebarSectionTitle label={section.label} collapsed={navCollapsed} divider={section.label !== "Main"} />
-              {section.items.map((item) => (
-                <SidebarNavItem key={item.to} item={item} collapsed={navCollapsed} />
-              ))}
+          {NAV_SECTIONS.map((section) => {
+            const visibleItems = section.items.filter(
+              (item) => canAccessAdmin || item.staffAllowed
+            );
+            if (visibleItems.length === 0) return null;
+            return (
+              <div key={section.label} className="flex flex-col gap-0.5">
+                <SidebarSectionTitle label={section.label} collapsed={navCollapsed} divider={section.label !== "Main"} />
+                {visibleItems.map((item) => (
+                  <SidebarNavItem key={item.to} item={item} collapsed={navCollapsed} />
+                ))}
+              </div>
+            );
+          })}
+          {canAccessAdmin ? (
+            <div className="mt-auto flex flex-col gap-0.5">
+              <SidebarSectionTitle label="Settings" collapsed={navCollapsed} />
+              <SidebarNavItem item={SETTINGS_ITEM} collapsed={navCollapsed} />
+              <SidebarNavItem item={ACCOUNTS_ITEM} collapsed={navCollapsed} />
             </div>
-          ))}
-          <div className="mt-auto flex flex-col gap-0.5">
-            <SidebarSectionTitle label="Settings" collapsed={navCollapsed} />
-            <SidebarNavItem item={SETTINGS_ITEM} collapsed={navCollapsed} />
-            <SidebarNavItem item={ACCOUNTS_ITEM} collapsed={navCollapsed} />
-          </div>
+          ) : (
+            <div className="mt-auto flex flex-col gap-0.5">
+              <SidebarSectionTitle label="Account" collapsed={navCollapsed} />
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                className="flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-[13px] text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)] md:py-1.5"
+              >
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                  <User className="h-4 w-4" />
+                </span>
+                <span
+                  className={cn(
+                    "overflow-hidden whitespace-nowrap transition-all duration-200",
+                    navCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+                  )}
+                >
+                  My Account
+                </span>
+              </button>
+            </div>
+          )}
         </nav>
 
         <div className="flex flex-col gap-0.5 border-t border-[var(--border-base)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3">
@@ -380,19 +421,24 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
             <Route path="sell" element={<SoldPage />} />
             <Route path="sales-history" element={<SalesHistoryPage />} />
             <Route path="products" element={<ProductsPage />} />
-            <Route path="products/new" element={<ProductFormPage />} />
-            <Route path="products/:productId/edit" element={<ProductFormPage />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="homepage" element={<HomepagePage />} />
-            <Route path="about" element={<AboutPage />} />
-            <Route path="categories" element={<TypesPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="legal/:slug/edit" element={<LegalEditorPage />} />
-            <Route path="accounts" element={<AccountsPage />} />
+            <Route path="products/new" element={<RequireAdmin><ProductFormPage /></RequireAdmin>} />
+            <Route path="products/:productId/edit" element={<RequireAdmin><ProductFormPage /></RequireAdmin>} />
+            <Route path="inventory" element={<RequireAdmin><InventoryPage /></RequireAdmin>} />
+            <Route path="homepage" element={<RequireAdmin><HomepagePage /></RequireAdmin>} />
+            <Route path="about" element={<RequireAdmin><AboutPage /></RequireAdmin>} />
+            <Route path="categories" element={<RequireAdmin><TypesPage /></RequireAdmin>} />
+            <Route path="settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
+            <Route path="legal/:slug/edit" element={<RequireAdmin><LegalEditorPage /></RequireAdmin>} />
+            <Route path="accounts" element={<RequireAdmin><AccountsPage /></RequireAdmin>} />
           </Routes>
         </main>
       </div>
     </div>
+    <ProfileModal
+      open={profileOpen}
+      onClose={() => setProfileOpen(false)}
+      onSaved={() => setProfileTick((n) => n + 1)}
+    />
     </ToastProvider>
   );
 }

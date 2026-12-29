@@ -59,7 +59,7 @@ export default function LoginPage({ onSuccess }: { onSuccess: () => void }) {
       }
       const session = await loginWithNeon();
       if (session === "pending") {
-        setError("This account is currently blocked. Please contact the super admin.");
+        setError("This account is currently blocked.");
         return;
       }
       onSuccess();

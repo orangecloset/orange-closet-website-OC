@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { getAuthUser } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
 import { getCatalogAccess } from "../lib/catalog.js";
 import { cmsProductToRow, rowToCmsProduct } from "../lib/products.js";
@@ -38,6 +38,7 @@ const app = new Hono<{ Bindings: Env }>();
 app.patch("/rename-category", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{ oldSlug?: string; newSlug?: string }>();
   const oldSlug = body?.oldSlug?.trim();
@@ -88,6 +89,7 @@ app.patch("/rename-category", async (c) => {
 app.patch("/rename-sub-category", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{
     type?: string;
@@ -150,6 +152,7 @@ app.patch("/rename-sub-category", async (c) => {
 app.post("/reassign-category", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{
     sourceType?: unknown;
@@ -298,8 +301,10 @@ app.get("/", async (c) => {
   }
 
   const isDeletedView = status === "deleted";
-  if (isDeletedView && !(await getAuthUser(c.env, c.req.header("authorization")))) {
-    return c.json({ error: "Unauthorized" }, 401);
+  if (isDeletedView) {
+    const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+    if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+    if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
   }
 
   const conditions = [
@@ -389,6 +394,7 @@ app.post("/", async (c) => {
 
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{ id?: string; name?: string }>();
   if (!body?.id || !body?.name) return c.json({ error: "Invalid product body" }, 400);
@@ -447,6 +453,7 @@ app.post("/:id/stock-adjustments", async (c) => {
 
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req
     .json<{ reason?: unknown; changes?: unknown }>()
@@ -561,6 +568,7 @@ app.post("/:id/stock-adjustments", async (c) => {
 app.post("/bulk-delete", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{ ids?: unknown }>().catch(() => null);
   const rawIds = Array.isArray(body?.ids) ? body.ids : [];
@@ -629,6 +637,7 @@ app.post("/bulk-delete", async (c) => {
 app.post("/bulk-restore", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{ ids?: unknown }>().catch(() => null);
   const rawIds = Array.isArray(body?.ids) ? body.ids : [];
@@ -719,6 +728,7 @@ app.put("/:id", async (c) => {
 
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<{
     name?: string;
@@ -860,6 +870,7 @@ app.patch("/:id", async (c) => {
 
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const body = await c.req.json<Record<string, unknown>>();
 
@@ -949,6 +960,7 @@ app.post("/:id/restore", async (c) => {
 
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const db = getDb(c.env);
   const [row] = await db
@@ -1000,6 +1012,7 @@ app.delete("/:id", async (c) => {
   if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
+  if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
 
   const db = getDb(c.env);
   const [row] = await db

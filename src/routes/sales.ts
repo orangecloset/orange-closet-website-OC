@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { getAuthUser, isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
 import {
   applyStockChanges,
@@ -53,7 +53,8 @@ function optionalText(value: unknown, max = 200): string | null {
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
   const db = getDb(c.env);
@@ -69,6 +70,9 @@ app.get("/", async (c) => {
     return c.json({ error: "Invalid date range" }, 400);
   }
   const conditions = [];
+  if (authUser.role === "staff") {
+    conditions.push(eq(schema.sales.soldByUserId, authUser.id));
+  }
   if (fromDate) {
     conditions.push(
       sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${fromDate.toISOString()}`
@@ -122,7 +126,8 @@ app.get("/", async (c) => {
 });
 
 app.get("/stats", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
@@ -171,7 +176,8 @@ app.get("/stats", async (c) => {
     .where(
       and(
         sql`coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) >= ${from} and coalesce(${schema.sales.soldAt}, ${schema.sales.createdAt}) < ${to}`,
-        sql`${schema.sales.status} = 'completed'`
+        sql`${schema.sales.status} = 'completed'`,
+        ...(authUser.role === "staff" ? [eq(schema.sales.soldByUserId, authUser.id)] : [])
       )
     );
 
@@ -214,16 +220,21 @@ app.get("/stats", async (c) => {
 });
 
 app.get("/by-receipt/:receiptNo", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
   const receiptNo = c.req.param("receiptNo");
   if (!receiptNo) return c.json({ error: "Missing receipt number" }, 400);
   const db = getDb(c.env);
+  const where =
+    authUser.role === "staff"
+      ? and(eq(schema.sales.receiptNo, receiptNo), eq(schema.sales.soldByUserId, authUser.id))
+      : eq(schema.sales.receiptNo, receiptNo);
   const [row] = await db
     .select()
     .from(schema.sales)
-    .where(eq(schema.sales.receiptNo, receiptNo))
+    .where(where)
     .limit(1);
   if (!row) return c.json({ error: "Sale not found" }, 404);
   return c.json(toApiSale(row));
@@ -239,7 +250,8 @@ app.post("/", async (c) => {
     return c.json({ error: "Too many requests. Please try again later." }, 429);
   }
 
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
@@ -310,9 +322,8 @@ app.post("/", async (c) => {
     );
   }
 
-  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   const changedBy =
-    optionalText(body.soldBy) ?? (await resolveChangedBy(c.env, authUser?.id ?? null));
+    optionalText(body.soldBy) ?? (await resolveChangedBy(c.env, authUser.id));
 
   const [row] = await db
     .insert(schema.sales)
@@ -329,6 +340,7 @@ app.post("/", async (c) => {
       price: body.price!,
       soldAt,
       soldBy: optionalText(body.soldBy),
+      soldByUserId: authUser.id,
       paymentMethod: optionalText(body.paymentMethod),
       customerName: optionalText(body.customerName),
       customerPhone: optionalText(body.customerPhone),
@@ -389,7 +401,8 @@ app.post("/bulk", async (c) => {
     return c.json({ error: "Too many requests. Please try again later." }, 429);
   }
 
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
 
@@ -488,8 +501,7 @@ app.post("/bulk", async (c) => {
     }
   }
 
-  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
-  const fallbackChangedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
+  const fallbackChangedBy = await resolveChangedBy(c.env, authUser.id);
 
   const runningStock = new Map<string, Map<string, number>>();
   for (const [productId, stock] of stockByProduct) {
@@ -526,6 +538,7 @@ app.post("/bulk", async (c) => {
           price: item.price!,
           soldAt,
           soldBy: optionalText(item.soldBy),
+          soldByUserId: authUser.id,
           paymentMethod: optionalText(item.paymentMethod),
           customerName: optionalText(item.customerName),
           customerPhone: optionalText(item.customerPhone),
@@ -587,8 +600,12 @@ app.post("/:id/return", async (c) => {
   const id = c.req.param("id");
   if (!id) return c.json({ error: "Missing sale id" }, 400);
 
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const body = await c.req
@@ -608,8 +625,7 @@ app.post("/:id/return", async (c) => {
     return c.json({ error: "This sale has already been returned or voided." }, 400);
   }
 
-  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
-  const changedBy = await resolveChangedBy(c.env, authUser?.id ?? null);
+  const changedBy = await resolveChangedBy(c.env, authUser.id);
   const now = new Date();
   const status = restock ? "returned" : "voided";
 

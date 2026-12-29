@@ -1,14 +1,18 @@
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../lib/db.js";
-import { isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import type { Env } from "../env.js";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const page = Math.max(1, Math.floor(Number(c.req.query("page")) || 1));

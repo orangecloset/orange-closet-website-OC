@@ -20,8 +20,10 @@ function verifyAppToken(env: Env, token: string): { userId: string; sessionId: s
   return constantTimeEqual(a, b) ? { userId, sessionId } : null;
 }
 
+export type UserRole = "super_admin" | "admin" | "staff";
+
 const AUTH_CACHE_TTL_MS = 60_000;
-type CachedUser = { id: string; role: string; expiresAt: number };
+type CachedUser = { id: string; role: UserRole; expiresAt: number };
 let authCache = new Map<string, CachedUser>();
 
 function getCachedUser(token: string): CachedUser | null {
@@ -34,7 +36,7 @@ function getCachedUser(token: string): CachedUser | null {
   return hit;
 }
 
-function setCachedUser(token: string, user: { id: string; role: string }): void {
+function setCachedUser(token: string, user: { id: string; role: UserRole }): void {
   if (authCache.size > 500) authCache = new Map();
   authCache.set(token, { ...user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
 }
@@ -47,16 +49,19 @@ async function fetchAuthUser(
   env: Env,
   userId: string,
   sessionId: string
-): Promise<{ id: string; role: string } | null> {
+): Promise<{ id: string; role: UserRole } | null> {
   try {
     const result = await getDb(env).execute(sql`
       select u.role
       from neon_auth.session s
       join users u on u.id = ${userId}
-      where s.id = ${sessionId} and s."expiresAt" > now() and u.role in ('super_admin', 'admin')
+      where s.id = ${sessionId}
+        and s."expiresAt" > now()
+        and u.role in ('super_admin', 'admin', 'staff')
+        and not u.blocked
       limit 1
     `);
-    const row = result.rows[0] as { role: string } | undefined;
+    const row = result.rows[0] as { role: UserRole } | undefined;
     if (!row) return null;
     return { id: userId, role: row.role };
   } catch {
@@ -72,7 +77,7 @@ function bearerToken(authorization: string | undefined): string | null {
 export async function getAuthUser(
   env: Env,
   authorization: string | undefined
-): Promise<{ id: string; role: string } | null> {
+): Promise<{ id: string; role: UserRole } | null> {
   const token = bearerToken(authorization);
   if (!token) return null;
   const verified = verifyAppToken(env, token);
@@ -85,6 +90,10 @@ export async function getAuthUser(
   if (!user) return null;
   setCachedUser(token, user);
   return user;
+}
+
+export function isAdminOrAbove(user: { role: string } | null | undefined): boolean {
+  return user?.role === "super_admin" || user?.role === "admin";
 }
 
 export async function isAuthorized(

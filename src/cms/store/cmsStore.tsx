@@ -36,6 +36,7 @@ import type {
   SettingsConfig,
 } from "../../data/store-types";
 import { CmsContext } from "./cmsContext";
+import { getCmsSession, isAdminOrAbove } from "./auth";
 
 function cleanImages(images: unknown): string[] {
   return Array.isArray(images)
@@ -156,19 +157,21 @@ export function CmsProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setRecentSales(sales);
       })
       .catch((err) => console.error("[cms] failed to load sales", err));
-    api
-      .listLinks()
-      .then((ls) => {
-        if (!cancelled) {
-          setLinks((prev) =>
-            ls.map((server) => {
-              const local = prev.find((l) => l.uid === server.uid);
-              return { ...server, pin: server.pin ?? local?.pin };
-            })
-          );
-        }
-      })
-      .catch((err) => console.error("[cms] failed to load catalog links", err));
+    if (isAdminOrAbove(getCmsSession()?.role)) {
+      api
+        .listLinks()
+        .then((ls) => {
+          if (!cancelled) {
+            setLinks((prev) =>
+              ls.map((server) => {
+                const local = prev.find((l) => l.uid === server.uid);
+                return { ...server, pin: server.pin ?? local?.pin };
+              })
+            );
+          }
+        })
+        .catch((err) => console.error("[cms] failed to load catalog links", err));
+    }
     api
       .loadSettings()
       .then((all) => {

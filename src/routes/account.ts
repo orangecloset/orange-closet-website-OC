@@ -141,17 +141,31 @@ app.post("/session", async (c) => {
       .from(schema.users)
       .where(eq(schema.users.id, user.id));
 
+    if (!row || row.role === "pending" || row.blocked) {
+      return c.json({
+        appToken: "",
+        role: "pending",
+        blocked: true,
+        user: {
+          id: row?.id ?? user.id,
+          email: row?.email ?? user.email.toLowerCase(),
+          name: row?.name ?? user.name ?? "",
+          role: row?.role ?? "pending",
+        },
+      });
+    }
+
     const secret = c.env.CMS_API_SECRET;
     if (!secret) return c.json({ error: "CMS_API_SECRET is not configured" }, 500);
 
     const expiresAt = Date.now() + 12 * 60 * 60 * 1000;
-    const payload = `${row!.id}.${authSessionId}.${expiresAt}`;
+    const payload = `${row.id}.${authSessionId}.${expiresAt}`;
     const signature = hmacSha256Hex(secret, payload);
 
     return c.json({
       appToken: `${payload}.${signature}`,
-      role: row!.role,
-      user: { id: row!.id, email: row!.email, name: row!.name, role: row!.role },
+      role: row.role,
+      user: { id: row.id, email: row.email, name: row.name, role: row.role },
     });
   } catch (err) {
     console.error("[api/account/session]", err);

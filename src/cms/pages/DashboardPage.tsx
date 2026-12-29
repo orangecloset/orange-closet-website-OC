@@ -9,6 +9,7 @@ import {
   useDashboardSalesStats,
 } from "../lib/queries";
 import { Badge, Container, Header, StatCard } from "../components/ui";
+import { getCmsSession, isAdminOrAbove } from "../store/auth";
 import SalesLineChart from "../components/SalesLineChart";
 import { setPersistedState, usePersistentState } from "../lib/persistedState";
 import { timeAgo } from "../lib/utils";
@@ -30,6 +31,7 @@ const STATS_HISTORY_DAYS = 180;
 export default function DashboardPage() {
   const { types, recentSales } = useCms();
   const navigate = useNavigate();
+  const canEditProducts = isAdminOrAbove(getCmsSession()?.role);
 
   const statsQuery = useDashboardProductStats();
   const recentQuery = useDashboardRecentProducts();
@@ -245,7 +247,7 @@ export default function DashboardPage() {
               {recentlyAdded.map((p) => (
                 <Link
                   key={p.id}
-                  to={`/cms-admin/products/${p.id}/edit`}
+                  to={canEditProducts ? `/cms-admin/products/${p.id}/edit` : "/cms-admin/products"}
                   className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
                 >
                   <span

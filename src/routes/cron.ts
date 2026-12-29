@@ -1,7 +1,7 @@
 import { and, isNotNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "../lib/db.js";
-import { getAuthUser } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import type { Env } from "../env.js";
 
 const FOLDER = "orange-closet";
@@ -185,8 +185,10 @@ app.all("/", async (c) => {
   const secret = c.env.CRON_SECRET;
   const authHeader = c.req.header("authorization");
   const cronAuthed = Boolean(secret) && authHeader === `Bearer ${secret}`;
-  if (!cronAuthed && !(await getAuthUser(c.env, authHeader))) {
-    return c.json({ error: "Unauthorized" }, 401);
+  if (!cronAuthed) {
+    const authUser = await getAuthUser(c.env, authHeader);
+    if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+    if (!isAdminOrAbove(authUser)) return c.json({ error: "Forbidden" }, 403);
   }
 
   try {
