@@ -473,7 +473,7 @@ export default function TypesPage() {
                         {t.categories.length}
                       </button>
                     </div>
-                    <div className="flex w-24 shrink-0 items-center px-4 py-3 text-sm tabular-nums text-[var(--fg-base)]">
+                    <div className="flex w-24 shrink-0 items-center px-4 py-3 text-sm tabular-nums text-[var(--fg-muted)]">
                       {typeProductCount(t.slug)}
                     </div>
                     <div className="flex w-24 shrink-0 items-center justify-end px-4 py-3">

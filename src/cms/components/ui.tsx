@@ -1,4 +1,6 @@
 import {
+  Fragment,
+  isValidElement,
   useState,
   useRef,
   useCallback,
@@ -561,6 +563,20 @@ export function ActionMenu({ items }: { items: ActionItem[] }) {
   );
 }
 
+function hasRenderableContent(node: ReactNode): boolean {
+  if (node === null || node === undefined || typeof node === "boolean") return false;
+  if (typeof node === "string") return node.trim().length > 0;
+  if (typeof node === "number") return true;
+  if (Array.isArray(node)) return node.some(hasRenderableContent);
+  if (isValidElement(node)) {
+    if (node.type === Fragment) {
+      return hasRenderableContent((node.props as { children?: ReactNode }).children);
+    }
+    return true;
+  }
+  return true;
+}
+
 export function Modal({
   open,
   onClose,
@@ -581,6 +597,7 @@ export function Modal({
   fullScreen?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const hasBody = hasRenderableContent(children);
   useFocusTrap(dialogRef, open, onClose);
   if (!open) return null;
   return (
@@ -618,9 +635,16 @@ export function Modal({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className={cn("flex-1 overflow-y-auto px-4 py-4 sm:px-6", bodyClassName)}>{children}</div>
+        {hasBody && (
+          <div className={cn("flex-1 overflow-y-auto px-4 py-4 sm:px-6", bodyClassName)}>{children}</div>
+        )}
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
+          <div
+            className={cn(
+              "flex shrink-0 flex-wrap items-center justify-end gap-2 bg-[var(--bg-base)] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4",
+              hasBody && "border-t border-[var(--border-subtle)]"
+            )}
+          >
             {footer}
           </div>
         )}
@@ -788,6 +812,7 @@ export function ConfirmDialog({
     if (!open) setKeyword("");
   }, [open]);
   const confirmed = !confirmKeyword || keyword === confirmKeyword;
+  const hasBody = hasRenderableContent(children) || Boolean(confirmKeyword);
   return (
     <Modal
       open={open}
@@ -813,24 +838,26 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="flex flex-col gap-4">
-        {children}
-        {confirmKeyword && (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="confirm-keyword-input" className="text-[var(--tag-red-text)]">
-              Type <span className="font-semibold">{confirmKeyword}</span> to confirm
-            </Label>
-            <Input
-              id="confirm-keyword-input"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder={confirmKeyword}
-              autoComplete="off"
-              className="border border-[var(--tag-red-border)] text-[var(--tag-red-text)] placeholder:text-[var(--tag-red-text)]/50"
-            />
-          </div>
-        )}
-      </div>
+      {hasBody ? (
+        <div className="flex flex-col gap-4">
+          {children}
+          {confirmKeyword && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="confirm-keyword-input" className="text-[var(--tag-red-text)]">
+                Type <span className="font-semibold">{confirmKeyword}</span> to confirm
+              </Label>
+              <Input
+                id="confirm-keyword-input"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder={confirmKeyword}
+                autoComplete="off"
+                className="border border-[var(--tag-red-border)] text-[var(--tag-red-text)] placeholder:text-[var(--tag-red-text)]/50"
+              />
+            </div>
+          )}
+        </div>
+      ) : null}
     </Modal>
   );
 }
