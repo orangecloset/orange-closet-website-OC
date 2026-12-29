@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Map as MapLibreMap, Marker, NavigationControl, type StyleSpecification } from "maplibre-gl";
+import { Map as MapLibreMap, Marker, type IControl, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 type StoreMapProps = {
@@ -19,7 +19,7 @@ const POI_ZOOM = 17.5;
 type ClassPair = string | number | (string | number)[];
 
 const byClass = (pairs: ClassPair[], other: string | number) =>
-  ["match", ["get", "class"], ...pairs.flat(), other] as never;
+  ["match", ["get", "class"], ...pairs, other] as never;
 
 const width = (k: number) =>
   [
@@ -200,6 +200,61 @@ const MAP_STYLE = {
   ],
 } as unknown as StyleSpecification;
 
+class StoreZoomControl implements IControl {
+  private map: MapLibreMap | null = null;
+  private container: HTMLDivElement | null = null;
+  private zoomInButton: HTMLButtonElement | null = null;
+  private zoomOutButton: HTMLButtonElement | null = null;
+
+  private updateButtons = () => {
+    const map = this.map;
+    if (!map) return;
+    const zoom = map.getZoom();
+    if (this.zoomInButton) this.zoomInButton.disabled = zoom >= map.getMaxZoom();
+    if (this.zoomOutButton) this.zoomOutButton.disabled = zoom <= map.getMinZoom();
+  };
+
+  onAdd(map: MapLibreMap) {
+    this.map = map;
+
+    const container = document.createElement("div");
+    container.className = "store-map-zoom";
+
+    const zoomInButton = document.createElement("button");
+    zoomInButton.type = "button";
+    zoomInButton.title = "Zoom in";
+    zoomInButton.setAttribute("aria-label", "Zoom in");
+    zoomInButton.textContent = "+";
+    zoomInButton.addEventListener("click", () => map.zoomIn());
+
+    const zoomOutButton = document.createElement("button");
+    zoomOutButton.type = "button";
+    zoomOutButton.title = "Zoom out";
+    zoomOutButton.setAttribute("aria-label", "Zoom out");
+    zoomOutButton.textContent = "\u2212";
+    zoomOutButton.addEventListener("click", () => map.zoomOut());
+
+    container.append(zoomInButton, zoomOutButton);
+    this.container = container;
+    this.zoomInButton = zoomInButton;
+    this.zoomOutButton = zoomOutButton;
+
+    map.on("zoom", this.updateButtons);
+    this.updateButtons();
+
+    return container;
+  }
+
+  onRemove(map: MapLibreMap) {
+    map.off("zoom", this.updateButtons);
+    this.container?.remove();
+    this.container = null;
+    this.zoomInButton = null;
+    this.zoomOutButton = null;
+    this.map = null;
+  }
+}
+
 export default function StoreMap({ lat, lng, label: markerLabel }: StoreMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -216,7 +271,7 @@ export default function StoreMap({ lat, lng, label: markerLabel }: StoreMapProps
       attributionControl: false,
     });
 
-    map.addControl(new NavigationControl(), "top-left");
+    map.addControl(new StoreZoomControl(), "top-left");
 
     const pin = document.createElement("div");
     pin.innerHTML = PIN_HTML;

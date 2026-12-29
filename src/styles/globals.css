@@ -442,3 +442,80 @@ img { -webkit-user-drag: none; user-select: none; }
 .legal-editor .ProseMirror a:hover {
   color: #1d4ed8;
 }
+
+/* Classic Leaflet-style zoom buttons for the MapLibre store map */
+.store-map-zoom {
+  clear: both;
+  pointer-events: auto;
+  margin: 10px 0 0 10px;
+  float: left;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
+}
+
+.store-map-zoom button {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  background-color: #fff;
+  border: 0;
+  border-bottom: 1px solid #ccc;
+  border-radius: 0;
+  color: #000;
+  font: bold 18px "Lucida Console", Monaco, monospace;
+  line-height: 26px;
+  text-align: center;
+  text-indent: 1px;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.store-map-zoom button:first-child {
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
+}
+
+.store-map-zoom button:last-child {
+  border-bottom: none;
+  border-bottom-left-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+
+.store-map-zoom button:hover,
+.store-map-zoom button:focus {
+  background-color: #f4f4f4;
+}
+
+.store-map-zoom button:disabled {
+  cursor: default;
+  background-color: #f4f4f4;
+  color: #bbb;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .store-map-zoom {
+    box-shadow: none;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    background-clip: padding-box;
+  }
+
+  .store-map-zoom button {
+    width: 30px;
+    height: 30px;
+    line-height: 30px;
+    font-size: 22px;
+  }
+
+  .store-map-zoom button:first-child {
+    border-top-left-radius: 2px;
+    border-top-right-radius: 2px;
+  }
+
+  .store-map-zoom button:last-child {
+    border-bottom-left-radius: 2px;
+    border-bottom-right-radius: 2px;
+  }
+}
