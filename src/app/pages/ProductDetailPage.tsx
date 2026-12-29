@@ -215,7 +215,9 @@ function DetailSkeleton({
                       <img
                         src={images[index]}
                         alt=""
-                        className="absolute inset-0 h-full w-full object-cover"
+                        className={`absolute inset-0 h-full w-full object-cover ${
+                          index === 0 ? "opacity-100" : "opacity-60"
+                        }`}
                         crossOrigin="anonymous"
                         loading="eager"
                         decoding="async"
@@ -1381,10 +1383,10 @@ export default function ProductDetailPage() {
                       thumbRefs.current[i] = el;
                     }}
                     onClick={() => setImageIndex(i)}
-                    className={`group relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-colors ${
+                    className={`relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-all ${
                       i === imageIndex
-                        ? "border-black"
-                        : "border-transparent hover:border-gray-300"
+                        ? "border-black opacity-100"
+                        : "border-transparent opacity-60 hover:opacity-100 hover:border-gray-300"
                     }`}
                     aria-label={`View image ${i + 1}`}
                   >
@@ -1405,9 +1407,6 @@ export default function ProductDetailPage() {
                       <span
                         className="skeleton-shimmer absolute inset-0"
                       />
-                    )}
-                    {loadedThumbnailSources.includes(src) && i !== imageIndex && (
-                      <span className="pointer-events-none absolute inset-0 bg-white/40 transition-colors group-hover:bg-white/0" />
                     )}
                   </button>
                 ))}
