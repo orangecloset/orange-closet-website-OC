@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, X } from "lucide-react";
 import { BagIcon, ShareIcon } from "../components/icons";
 import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages, type Product } from "../../data/products";
@@ -26,6 +26,7 @@ function GalleryImage({
   className,
   eager,
   onError,
+  onLoad,
   adaptBg,
 }: {
   src: string;
@@ -33,6 +34,7 @@ function GalleryImage({
   className?: string;
   eager?: boolean;
   onError?: (src: string) => void;
+  onLoad?: (src: string) => void;
   adaptBg?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
@@ -57,12 +59,120 @@ function GalleryImage({
       onLoad={(e) => {
         const img = e.currentTarget;
         setWide(img.naturalWidth > img.naturalHeight);
+        onLoad?.(src);
       }}
       onError={() => {
         setFailed(true);
         onError?.(src);
       }}
     />
+  );
+}
+
+function getPreviewImages(state: unknown): string[] {
+  if (!state || typeof state !== "object" || !("productPreviewImages" in state)) return [];
+  const images = state.productPreviewImages;
+  return Array.isArray(images)
+    ? images.filter((image): image is string => typeof image === "string")
+    : [];
+}
+
+function DetailSkeleton({ images = [] }: { images?: string[] }) {
+  const bar = "animate-pulse bg-gray-200";
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6" aria-label="Loading product">
+      <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-14">
+        <div className="w-full shrink-0 lg:sticky lg:w-[55%] lg:pt-4 lg:self-start">
+          <div className="mb-4 flex h-4 items-center gap-2 sm:mb-6">
+            <span className={`${bar} h-3 w-9`} />
+            <span className={`${bar} h-3 w-2`} />
+            <span className={`${bar} h-3 w-16`} />
+            <span className={`${bar} h-3 w-2`} />
+            <span className={`${bar} h-3 w-24`} />
+          </div>
+          <div className="flex flex-col gap-3 lg:flex-row">
+            <div className="order-2 flex shrink-0 gap-2 overflow-hidden lg:order-1 lg:w-20 lg:flex-col">
+              {Array.from({ length: Math.max(images.length, 5) }, (_, index) =>
+                images[index] ? (
+                  <img
+                    key={images[index]}
+                    src={images[index]}
+                    alt=""
+                    className="aspect-square w-14 shrink-0 bg-gray-100 object-cover sm:w-16 lg:w-20"
+                    crossOrigin="anonymous"
+                    loading="eager"
+                    decoding="async"
+                  />
+                ) : (
+                  <span
+                    key={index}
+                    className={`${bar} aspect-square w-14 shrink-0 sm:w-16 lg:w-20`}
+                  />
+                )
+              )}
+            </div>
+            {images[0] ? (
+              <img
+                src={images[0]}
+                alt=""
+                className="order-1 aspect-square w-full bg-[#f5f5f5] object-contain sm:aspect-[4/3] lg:order-2 lg:aspect-[3/4] lg:flex-1"
+                crossOrigin="anonymous"
+                loading="eager"
+                decoding="async"
+              />
+            ) : (
+              <div className="order-1 aspect-square w-full animate-pulse bg-gray-200 sm:aspect-[4/3] lg:order-2 lg:aspect-[3/4] lg:flex-1" />
+            )}
+          </div>
+        </div>
+        <div className="w-full min-w-0 lg:flex-1 lg:pt-[17px]">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 flex h-5 items-center gap-1.5">
+                <span className={`${bar} h-4 w-12`} />
+                <span className={`${bar} h-4 w-16`} />
+              </div>
+              <span className={`${bar} mt-1 block h-3 w-24`} />
+              <span className={`${bar} mt-2 block h-6 w-4/5 sm:h-7`} />
+              <span className={`${bar} mt-1 block h-6 w-3/5 sm:h-7`} />
+              <span className={`${bar} mt-3 block h-5 w-28`} />
+            </div>
+            <span className={`${bar} mt-1 h-6 w-6 shrink-0`} />
+          </div>
+          <div className="mt-5 border-t border-gray-200 pt-5">
+            <span className={`${bar} mb-3 block h-3 w-36`} />
+            <div className="flex gap-2">
+              {Array.from({ length: 4 }, (_, index) => (
+                <span key={index} className={`${bar} h-8 w-8 rounded-full`} />
+              ))}
+            </div>
+          </div>
+          <div className="mt-5 border-t border-gray-200 pt-5">
+            <span className={`${bar} mb-3 block h-3 w-16`} />
+            <div className="flex gap-2">
+              {Array.from({ length: 4 }, (_, index) => (
+                <span key={index} className={`${bar} h-10 w-14`} />
+              ))}
+            </div>
+          </div>
+          <div className="mt-5 border-t border-gray-200 pt-5">
+            <span className={`${bar} mb-3 block h-3 w-20`} />
+            <div className="flex gap-3">
+              <span className={`${bar} h-11 w-24`} />
+              <span className={`${bar} h-11 flex-1`} />
+            </div>
+          </div>
+          <div className="mt-6 border-t border-gray-200">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index} className="flex h-[53px] items-center gap-3 border-b border-gray-200 py-4">
+                <span className={`${bar} h-4 w-4 shrink-0 rounded-full`} />
+                <span className={`${bar} h-3 w-32`} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -120,14 +230,44 @@ function Accordion({
 
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { fetchProduct, fetchProducts, settings, types } = useCatalog();
   const { addItem: addToBag, items: bagItems } = useBag();
   const viewport = useViewport();
   const [product, setProduct] = useState<Product | null>(null);
   const [productLoading, setProductLoading] = useState(true);
+  const [initialImagesReady, setInitialImagesReady] = useState(false);
+  const [previewImagesReady, setPreviewImagesReady] = useState(false);
+  const [loadedThumbnailSources, setLoadedThumbnailSources] = useState<string[]>([]);
   const [similar, setSimilar] = useState<Product[]>([]);
   const colorParam = searchParams.get("color");
+  const previewImages = useMemo(() => getPreviewImages(location.state), [location.state]);
+  const previewImagesKey = previewImages.join("\u0000");
+
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewImagesReady(false);
+    if (previewImages.length === 0) return;
+    Promise.all(
+      previewImages.map(
+        (src) =>
+          new Promise<void>((resolve) => {
+            const image = new window.Image();
+            image.crossOrigin = "anonymous";
+            image.onload = () => resolve();
+            image.onerror = () => resolve();
+            image.src = src;
+            if (image.complete) resolve();
+          })
+      )
+    ).then(() => {
+      if (!cancelled) setPreviewImagesReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewImages, previewImagesKey]);
 
   useEffect(() => {
     if (!productId) {
@@ -138,6 +278,8 @@ export default function ProductDetailPage() {
     const controller = new AbortController();
     setProduct(null);
     setProductLoading(true);
+    setInitialImagesReady(false);
+    setLoadedThumbnailSources([]);
     fetchProduct(productId, controller.signal)
       .then(setProduct)
       .catch((error: unknown) => {
@@ -193,9 +335,42 @@ export default function ProductDetailPage() {
 
   const activeColorObj = product?.colors[colorIndex];
   const activeColor = activeColorObj;
-  const activeImages = variantImages(activeColorObj, selectedSize).filter(
-    (src) => !failedImages.includes(src)
+  const activeImages = useMemo(
+    () => variantImages(activeColorObj, selectedSize).filter((src) => !failedImages.includes(src)),
+    [activeColorObj, selectedSize, failedImages]
   );
+  const priorityImages = useMemo(() => activeImages.slice(0, 2), [activeImages]);
+  const priorityImagesKey = priorityImages.join("\u0000");
+
+  useEffect(() => {
+    if (!product) return;
+    let cancelled = false;
+    if (priorityImages.length === 0) {
+      setInitialImagesReady(true);
+      return;
+    }
+    Promise.all(
+      priorityImages.map(
+        (src) =>
+          new Promise<void>((resolve) => {
+            const image = new window.Image();
+            image.crossOrigin = "anonymous";
+            image.onload = () => resolve();
+            image.onerror = () => resolve();
+            image.src = src;
+            if (image.complete) resolve();
+          })
+      )
+    ).then(() => {
+      if (!cancelled) {
+        setLoadedThumbnailSources((current) => Array.from(new Set([...current, ...priorityImages])));
+        setInitialImagesReady(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [product, priorityImages, priorityImagesKey]);
 
   const galleryRef = useRef<HTMLDivElement>(null);
   const imageCountRef = useRef(0);
@@ -941,11 +1116,7 @@ export default function ProductDetailPage() {
 
   if (!product) {
     if (productLoading) {
-      return (
-        <section className="flex min-h-[50vh] items-center justify-center">
-          <span className="text-sm text-gray-500">Loading product…</span>
-        </section>
-      );
+      return <DetailSkeleton images={previewImagesReady ? previewImages : []} />;
     }
     return (
       <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
@@ -961,6 +1132,10 @@ export default function ProductDetailPage() {
         </Link>
       </section>
     );
+  }
+
+  if (!initialImagesReady) {
+    return <DetailSkeleton images={previewImagesReady ? previewImages : []} />;
   }
 
   const color = activeColor!;
@@ -1026,7 +1201,7 @@ export default function ProductDetailPage() {
                       thumbRefs.current[i] = el;
                     }}
                     onClick={() => setImageIndex(i)}
-                    className={`shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-all ${
+                    className={`relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-all ${
                       i === imageIndex
                         ? "border-black opacity-100"
                         : "border-transparent opacity-60 hover:opacity-100 hover:border-gray-300"
@@ -1038,8 +1213,17 @@ export default function ProductDetailPage() {
                       src={src}
                       alt={`${product.name} - ${color.name} view ${i + 1}`}
                       className="w-full h-full object-cover"
+                      eager={i < 2}
                       onError={handleImageError}
+                      onLoad={(loadedSrc) =>
+                        setLoadedThumbnailSources((current) =>
+                          current.includes(loadedSrc) ? current : [...current, loadedSrc]
+                        )
+                      }
                     />
+                    {!loadedThumbnailSources.includes(src) && (
+                      <span className="absolute inset-0 animate-pulse bg-gray-200" />
+                    )}
                   </button>
                 ))}
               </div>
@@ -1073,7 +1257,7 @@ export default function ProductDetailPage() {
                           src={src}
                           alt={`${product.name} - ${color.name}`}
                           className="w-full h-full object-contain"
-                          eager={idx === 0}
+                          eager={idx < 2}
                           onError={handleImageError}
                           adaptBg={viewport === "mobile"}
                         />

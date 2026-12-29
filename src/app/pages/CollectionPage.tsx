@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, Loader2 } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import type { Product } from "../../data/products";
 import ProductCard from "../components/ProductCard";
+import { ProductCardSkeleton } from "../components/ProductCardSkeleton";
 import type { CatalogProductQuery } from "../context/CatalogContext";
 import { useCatalog } from "../context/CatalogContext";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -160,8 +161,13 @@ export default function CollectionPage({
             )}
           </>
         ) : loading ? (
-          <div className="flex justify-center py-16 text-gray-500">
-            <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading products" />
+          <div
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+            aria-label="Loading products"
+          >
+            {Array.from({ length: isCurated ? productIds.length : PAGE_SIZE }, (_, index) => (
+              <ProductCardSkeleton key={index} />
+            ))}
           </div>
         ) : (
           <div className="py-16 text-center text-sm text-gray-500">No products found.</div>

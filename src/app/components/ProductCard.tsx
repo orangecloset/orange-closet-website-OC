@@ -195,7 +195,11 @@ export default function ProductCard({ product, variant = "full", preferColor }: 
     : `/products/${product.id}`;
 
   return (
-    <Link to={productTo} className="block group">
+    <Link
+      to={productTo}
+      state={{ productPreviewImages: color.images.slice(0, 2) }}
+      className="block group"
+    >
       <CardMedia product={product} variant={variant} color={color} />
       <CardBody product={product} variant={variant} color={color} onSelectColor={setSelectedColor} />
     </Link>

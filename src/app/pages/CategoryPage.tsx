@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
-import { Check, ChevronDown, ChevronLeft, Loader2, SlidersHorizontal } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, SlidersHorizontal } from "lucide-react";
 import type { Product, ProductColor, ProductType } from "../../data/products";
 import { productColorCss } from "../../data/products";
 import { useCatalog, type CatalogProductPage } from "../context/CatalogContext";
 import NotFoundPage from "./NotFoundPage";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { useViewport } from "../hooks/useViewport";
 import ProductCard from "../components/ProductCard";
 import ImageWithFallback from "../components/ImageWithFallback";
+import { ProductCardSkeleton } from "../components/ProductCardSkeleton";
 
 const SORT_OPTIONS = [
   { label: "Newest", value: "newest" },
@@ -95,6 +97,8 @@ function getCachedCategoryResults(cached: CachedCategory) {
 export default function CategoryPage() {
   const { type, category } = useParams<{ type?: string; category?: string }>();
   const { fetchProducts, types, loading } = useCatalog();
+  const viewport = useViewport();
+  const pageSize = viewport === "desktop" ? 32 : 30;
   const [sortBy, setSortBy] = useState("newest");
   const [sortOpen, setSortOpen] = useState(false);
   const [brand, setBrand] = useState("");
@@ -243,6 +247,7 @@ export default function CategoryPage() {
     selectedColor,
     availability,
     onSaleOnly,
+    pageSize,
   ]);
   const previousQueryKey = useRef(queryKey);
 
@@ -292,7 +297,7 @@ export default function CategoryPage() {
     fetchProducts(
       {
         page,
-        limit: 30,
+        limit: pageSize,
         type: productType,
         category,
         brand,
@@ -332,6 +337,7 @@ export default function CategoryPage() {
   }, [
     fetchProducts, productType, category, brand, selectedColor, availability,
     onSaleOnly, sortBy, page, loading, retryKey, queryKey,
+    pageSize,
   ]);
 
   const typeLabel = cmsType?.label ?? (productType as string);
@@ -413,6 +419,7 @@ export default function CategoryPage() {
                 <Link
                   key={cat.slug}
                   to={cat.slug ? `/${type}/${cat.slug}` : `/${type}`}
+                  state={cat.slug ? { preserveCategoryScroll: true } : undefined}
                   className={`text-xs uppercase tracking-widest font-medium whitespace-nowrap px-4 py-2 border transition-colors ${
                     isActive
                       ? "bg-black text-white border-black"
@@ -643,8 +650,13 @@ export default function CategoryPage() {
         </section>
       ) : listLoading ? (
         <section className="mb-16 px-2.5 sm:px-3.5 lg:px-10">
-          <div className="flex justify-center py-16 text-gray-500">
-            <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading products" />
+          <div
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+            aria-label="Loading products"
+          >
+            {Array.from({ length: pageSize }, (_, index) => (
+              <ProductCardSkeleton key={index} />
+            ))}
           </div>
         </section>
       ) : (
