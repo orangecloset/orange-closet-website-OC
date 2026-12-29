@@ -294,7 +294,20 @@ export default function AccountsPage() {
     if (!canManageAccounts) {
       return null;
     }
-    if (u.id === me?.id) return null;
+    if (u.id === me?.id) {
+      if (isSuperAdmin) return null;
+      return (
+        <ActionMenu
+          items={[
+            {
+              label: "Edit",
+              icon: <Pencil className="h-4 w-4" />,
+              onClick: () => setProfileOpen(true),
+            },
+          ]}
+        />
+      );
+    }
     if (busyId === u.id) {
       return <Loader2 className="h-4 w-4 animate-spin text-[var(--fg-muted)]" />;
     }
@@ -334,14 +347,16 @@ export default function AccountsPage() {
         actions={
           canManageAccounts ? (
             <>
-              {myAccountButton}
+              {isSuperAdmin && myAccountButton}
               <Button variant="primary" size="header" onClick={openCreate}>
                 <Plus className="h-4 w-4" />
                 Add Account
               </Button>
             </>
           ) : (
-            myAccountButton
+            <Button variant="secondary" size="header" onClick={() => setProfileOpen(true)}>
+              Edit Account
+            </Button>
           )
         }
       />
