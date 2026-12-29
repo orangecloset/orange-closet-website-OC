@@ -1,4 +1,4 @@
-import { lazy, useState } from "react";
+import { useState } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import AnnouncementBar from "./components/AnnouncementBar";
 import Header from "./components/Header";
@@ -11,16 +11,15 @@ import CategoryPage from "./pages/CategoryPage";
 import CollectionPage from "./pages/CollectionPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import AboutPage from "./pages/AboutPage";
+import LocationPage from "./pages/LocationPage";
 import LegalPage from "./pages/LegalPage";
 import BagPage from "./pages/BagPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import CatalogLockScreen from "./pages/CatalogLockScreen";
+import LockedLocationPage from "./pages/LockedLocationPage";
 import { useCatalog } from "./context/CatalogContext";
 import { useScrollRestoration } from "./hooks/useScrollRestoration";
 import { getCatalogToken, getCatalogMode } from "./lib/access";
-
-const LocationPage = lazy(() => import("./pages/LocationPage"));
-const LockedLocationPage = lazy(() => import("./pages/LockedLocationPage"));
 
 export default function App() {
   const [shareOpen, setShareOpen] = useState(false);

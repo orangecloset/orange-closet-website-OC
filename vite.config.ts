@@ -14,8 +14,6 @@ export default defineConfig({
     },
   },
   build: {
-    // MapLibre and ExcelJS are lazy-loaded; their ~1 MB chunks compress to ~270 KB.
-    chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
         manualChunks(id: string) {
