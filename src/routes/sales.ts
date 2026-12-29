@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
@@ -61,6 +61,9 @@ app.get("/", async (c) => {
 
   const fromRaw = c.req.query("from");
   const toRaw = c.req.query("to");
+  const search = optionalText(c.req.query("search"));
+  const soldBy = optionalText(c.req.query("soldBy"));
+  const status = c.req.query("status");
   const fromDate = fromRaw ? new Date(fromRaw) : null;
   const toDate = toRaw ? new Date(toRaw) : null;
   if (
@@ -72,6 +75,19 @@ app.get("/", async (c) => {
   const conditions = [];
   if (authUser.role === "staff") {
     conditions.push(eq(schema.sales.soldByUserId, authUser.id));
+  }
+  if (search) {
+    conditions.push(
+      ilike(schema.sales.productName, `%${search.replace(/[%_]/g, "\\$&")}%`)
+    );
+  }
+  if (soldBy) {
+    conditions.push(
+      ilike(schema.sales.soldBy, `%${soldBy.replace(/[%_]/g, "\\$&")}%`)
+    );
+  }
+  if (status === "completed" || status === "returned" || status === "voided") {
+    conditions.push(eq(schema.sales.status, status));
   }
   if (fromDate) {
     conditions.push(

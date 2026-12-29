@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useLocation } from "react-router-dom";
 import { X, ChevronDown } from "lucide-react";
 import { BagIcon, MenuIcon, SearchIcon, ShareIcon } from "./icons";
-import { TYPE_LABELS, primaryColor } from "../../data/products";
+import { TYPE_LABELS, primaryColor, type Product } from "../../data/products";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
 import { getCatalogMode } from "../lib/access";
@@ -111,7 +111,7 @@ type HeaderProps = {
 };
 
 export default function Header({ onShare, showShare = true }: HeaderProps) {
-  const { products, types, settings } = useCatalog();
+  const { fetchProducts, types, settings } = useCatalog();
   const { hasItems: bagHasItems } = useBag();
   const isCustomer = getCatalogMode() === "share";
   const headerSubtitle = (settings.headerSubtitle ?? "").trim();
@@ -119,6 +119,9 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
   const [mobileMenuClosing, setMobileMenuClosing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<Product[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [megaType, setMegaType] = useState<string | null>(null);
   const [megaCategory, setMegaCategory] = useState<string>("");
@@ -153,15 +156,37 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
     return () => { document.body.style.overflow = ""; };
   }, [mobileMenuOpen]);
 
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return products.filter((p) =>
-      [p.name, p.category, p.categoryLabel, TYPE_LABELS[p.type] ?? p.type].some(
-        (field) => field.toLowerCase().includes(q)
-      )
-    ).slice(0, 8);
-  }, [searchQuery, products]);
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!searchOpen || !query) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      setSearchError(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearchResults([]);
+    setSearchLoading(true);
+    setSearchError(false);
+    const timer = window.setTimeout(() => {
+      fetchProducts({ search: query, limit: 8 }, controller.signal)
+        .then((result) => setSearchResults(result.data))
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          console.error("[catalog] failed to search products", error);
+          setSearchError(true);
+          setSearchResults([]);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchProducts, searchOpen, searchQuery]);
 
   const closeSearch = () => {
     setSearchOpen(false);
@@ -513,7 +538,11 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
 
             {searchQuery.trim() && (
               <div className="absolute top-full left-0 right-0 mx-auto w-full max-w-md bg-white border border-gray-200 shadow-md max-h-80 overflow-y-auto thin-scrollbar z-50">
-                {searchResults.length > 0 ? (
+                {searchLoading ? (
+                  <p className="px-4 py-3 text-sm text-gray-500">Searching...</p>
+                ) : searchError ? (
+                  <p className="px-4 py-3 text-sm text-gray-500">Search is unavailable. Please try again.</p>
+                ) : searchResults.length > 0 ? (
                   <ul>
                     {searchResults.map((p) => {
                       const color = primaryColor(p);
@@ -534,7 +563,9 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                             <div className="min-w-0">
                               <p className="text-sm text-gray-900 truncate">{p.name}</p>
                               <p className="text-xs text-gray-500 capitalize">
-                                {p.categoryLabel} · {TYPE_LABELS[p.type] ?? p.type}
+                                {[p.brand, p.categoryLabel, TYPE_LABELS[p.type] ?? p.type, p.colors.map((c) => c.name).join(", ")]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </p>
                             </div>
                             <span className="ml-auto text-sm text-gray-900 shrink-0">

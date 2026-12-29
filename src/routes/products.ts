@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
@@ -31,6 +32,18 @@ function hasInvalidStock(colors: unknown): boolean {
     }
   }
   return false;
+}
+
+function priceAsNumber(column: AnyPgColumn) {
+  return sql`nullif(
+    regexp_replace(
+      substring(${column} from '[0-9][0-9,]*[.][0-9]+|[0-9][0-9,]*'),
+      ',',
+      '',
+      'g'
+    ),
+    ''
+  )::numeric`;
 }
 
 const app = new Hono<{ Bindings: Env }>();
@@ -240,12 +253,17 @@ app.post("/reassign-category", async (c) => {
 
 app.get("/", async (c) => {
   const catalogToken = c.req.header("x-catalog-token");
+  const isCatalogRequest = Boolean(catalogToken);
   if (!(await getCatalogAccess(c.env, c.req.header("authorization"), catalogToken))) {
     return c.json({ error: "Unauthorized" }, 401);
   }
   const db = getDb(c.env);
 
-  const pagingParams = ["page", "limit", "search", "type", "category", "status", "availability", "ids", "stats"];
+  const pagingParams = [
+    "page", "limit", "search", "type", "category", "status", "availability",
+    "ids", "stats", "brand", "color", "onSale", "stockFirst", "sort", "excludeId",
+    "excludeCategory", "newWithinDays", "includeFacets",
+  ];
   const paginated = pagingParams.some((k) => c.req.query(k) !== undefined);
 
   if (!paginated) {
@@ -268,6 +286,14 @@ app.get("/", async (c) => {
   const category = typeof c.req.query("category") === "string" ? c.req.query("category")! : "";
   const status = typeof c.req.query("status") === "string" ? c.req.query("status")! : "";
   const availability = typeof c.req.query("availability") === "string" ? c.req.query("availability")! : "";
+  const brand = typeof c.req.query("brand") === "string" ? c.req.query("brand")!.trim() : "";
+  const color = typeof c.req.query("color") === "string" ? c.req.query("color")!.trim() : "";
+  const onSale = c.req.query("onSale") === "1";
+  const stockFirst = c.req.query("stockFirst") === "1";
+  const sort = c.req.query("sort") ?? "newest";
+  const excludeId = c.req.query("excludeId") ?? "";
+  const excludeCategory = c.req.query("excludeCategory") ?? "";
+  const newWithinDays = Math.min(365, Math.max(1, Number(c.req.query("newWithinDays")) || 30));
 
   const stockTotal = sql<number>`coalesce((
     select sum((s->>'stock')::int)
@@ -300,7 +326,7 @@ app.get("/", async (c) => {
     });
   }
 
-  const isDeletedView = status === "deleted";
+  const isDeletedView = !isCatalogRequest && status === "deleted";
   if (isDeletedView) {
     const authUser = await getAuthUser(c.env, c.req.header("authorization"));
     if (!authUser) return c.json({ error: "Unauthorized" }, 401);
@@ -310,17 +336,51 @@ app.get("/", async (c) => {
   const conditions = [
     isDeletedView ? isNotNull(schema.products.deletedAt) : isNull(schema.products.deletedAt),
   ];
+  if (isCatalogRequest) conditions.push(eq(schema.products.status, "active"));
   if (search) {
-    const term = `%${search.replace(/[%_]/g, "\\$&")}%`;
-    conditions.push(
-      sql`(${schema.products.name} ILIKE ${term} ESCAPE '\\' OR ${schema.products.brand} ILIKE ${term} ESCAPE '\\' OR ${schema.products.id} ILIKE ${term} ESCAPE '\\')`
-    );
+    const searchConditions = search.split(/\s+/).filter(Boolean).map((word) => {
+      const term = `%${word.replace(/[%_]/g, "\\$&")}%`;
+      return sql`(
+        ${schema.products.name} ILIKE ${term} ESCAPE '\\'
+        OR ${schema.products.brand} ILIKE ${term} ESCAPE '\\'
+        OR ${schema.products.categoryLabel} ILIKE ${term} ESCAPE '\\'
+        OR ${schema.products.type} ILIKE ${term} ESCAPE '\\'
+        OR ${schema.products.id} ILIKE ${term} ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(coalesce(${schema.products.colors}, '[]'::jsonb)) AS color
+          WHERE color->>'name' ILIKE ${term} ESCAPE '\\'
+        )
+      )`;
+    });
+    const allWordsMatch = and(...searchConditions);
+    if (allWordsMatch) conditions.push(allWordsMatch);
   }
   if (type && type !== "all") conditions.push(eq(schema.products.type, type));
   if (category && category !== "all") conditions.push(eq(schema.products.category, category));
   if (!isDeletedView && status && status !== "all") conditions.push(eq(schema.products.status, status));
   if (availability === "available") conditions.push(sql`${stockTotal} > 0`);
   if (availability === "soldout") conditions.push(sql`${stockTotal} <= 0`);
+  if (brand) conditions.push(eq(schema.products.brand, brand));
+  if (color) {
+    conditions.push(sql`EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(coalesce(${schema.products.colors}, '[]'::jsonb)) AS color
+      WHERE color->>'name' = ${color}
+    )`);
+  }
+  if (onSale) {
+    const price = priceAsNumber(schema.products.price);
+    const compareAtPrice = priceAsNumber(schema.products.compareAtPrice);
+    conditions.push(sql`${compareAtPrice} > ${price}`);
+  }
+  if (excludeId) conditions.push(sql`${schema.products.id} <> ${excludeId}`);
+  if (excludeCategory) conditions.push(sql`${schema.products.category} <> ${excludeCategory}`);
+  if (isCatalogRequest && c.req.query("newWithinDays")) {
+    conditions.push(
+      sql`${schema.products.createdAt} >= ${new Date(Date.now() - newWithinDays * 24 * 60 * 60 * 1000).toISOString()}`
+    );
+  }
   const idsParam = c.req.query("ids");
   if (typeof idsParam === "string" && idsParam.trim()) {
     const ids = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
@@ -329,7 +389,13 @@ app.get("/", async (c) => {
 
   const where = and(...conditions);
 
-  const [countResult, rows] = await Promise.all([
+  const facetConditions = [
+    isNull(schema.products.deletedAt),
+    ...(isCatalogRequest ? [eq(schema.products.status, "active")] : []),
+    ...(type && type !== "all" ? [eq(schema.products.type, type)] : []),
+    ...(category && category !== "all" ? [eq(schema.products.category, category)] : []),
+  ];
+  const [countResult, rows, facetRows] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.products)
@@ -338,14 +404,66 @@ app.get("/", async (c) => {
       .select()
       .from(schema.products)
       .where(where)
-      .orderBy(isDeletedView ? desc(schema.products.deletedAt) : desc(schema.products.createdAt))
+      .orderBy(
+        ...(stockFirst && availability !== "soldout" ? [sql`${stockTotal} > 0 desc`] : []),
+        ...(sort === "price-asc"
+          ? [
+              sql`${priceAsNumber(schema.products.price)} is null asc`,
+              sql`${priceAsNumber(schema.products.price)} asc`,
+            ]
+          : sort === "price-desc"
+            ? [
+                sql`${priceAsNumber(schema.products.price)} is null asc`,
+                sql`${priceAsNumber(schema.products.price)} desc`,
+              ]
+            : sort === "name-asc"
+              ? [sql`${schema.products.name} asc`]
+              : sort === "name-desc"
+                ? [sql`${schema.products.name} desc`]
+                : [desc(schema.products.createdAt)])
+      )
       .limit(limit)
       .offset((page - 1) * limit),
+    isCatalogRequest && c.req.query("includeFacets") === "1"
+      ? db
+          .select({
+            brand: schema.products.brand,
+            colors: schema.products.colors,
+            price: schema.products.price,
+            compareAtPrice: schema.products.compareAtPrice,
+          })
+          .from(schema.products)
+          .where(and(...facetConditions))
+      : Promise.resolve([]),
   ]);
   const count = countResult[0]?.count ?? 0;
+  const colorOptions = new Map<string, { name: string; hex: string; hexes?: string[] }>();
+  for (const row of facetRows) {
+    for (const color of (row.colors ?? []) as { name?: string; hex?: string; hexes?: string[] }[]) {
+      if (color.name && !colorOptions.has(color.name)) {
+        colorOptions.set(color.name, {
+          name: color.name,
+          hex: color.hex ?? "#e5e7eb",
+          ...(color.hexes ? { hexes: color.hexes } : {}),
+        });
+      }
+    }
+  }
+  const facets = {
+    brands: Array.from(
+      new Set(facetRows.map((row) => row.brand).filter((brand): brand is string => Boolean(brand)))
+    ).sort(),
+    colors: Array.from(colorOptions.values()).sort((a, b) => a.name.localeCompare(b.name)),
+    hasSale: facetRows.some((row) => {
+      const price = Number.parseFloat(String(row.price).replace(/[^0-9.]/g, ""));
+      const compareAtPrice = Number.parseFloat(String(row.compareAtPrice ?? "").replace(/[^0-9.]/g, ""));
+      return Number.isFinite(price) && Number.isFinite(compareAtPrice) && compareAtPrice > price;
+    }),
+  };
 
   return c.json({
     data: rows.map(rowToCmsProduct),
+    facets,
     page,
     limit,
     totalItems: count,
@@ -709,6 +827,7 @@ app.get("/:id", async (c) => {
   if (!id) return c.json({ error: "Missing product id" }, 400);
 
   const catalogToken = c.req.header("x-catalog-token");
+  const isCatalogRequest = Boolean(catalogToken);
   if (!(await getCatalogAccess(c.env, c.req.header("authorization"), catalogToken))) {
     return c.json({ error: "Unauthorized" }, 401);
   }
@@ -717,7 +836,13 @@ app.get("/:id", async (c) => {
   const [row] = await db
     .select()
     .from(schema.products)
-    .where(and(eq(schema.products.id, id), isNull(schema.products.deletedAt)));
+    .where(
+      and(
+        eq(schema.products.id, id),
+        isNull(schema.products.deletedAt),
+        ...(isCatalogRequest ? [eq(schema.products.status, "active")] : [])
+      )
+    );
   if (!row) return c.json({ error: "Product not found" }, 404);
   return c.json(rowToCmsProduct(row));
 });

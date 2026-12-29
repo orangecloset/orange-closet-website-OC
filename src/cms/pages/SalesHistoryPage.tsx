@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, ShoppingBag } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2, RotateCcw, Search, ShoppingBag } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { DateRangeFilter } from "../components/DateRangeFilter";
 import { useCms } from "../store/cmsContext";
@@ -7,7 +7,7 @@ import type { RecentSale } from "../../data/store-types";
 import { api, apiErrorMessage } from "../lib/api";
 import type { PagedSales } from "../lib/api";
 import { parsePrice, downloadReceiptPdf, openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
-import { ActionMenu, Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal } from "../components/ui";
+import { ActionMenu, Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal, Select } from "../components/ui";
 import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
 import { exportSalesReport, fetchAllSales } from "../lib/export";
 import { invalidateInventory, invalidateProducts } from "../lib/queries";
@@ -51,6 +51,9 @@ export default function SalesHistoryPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = usePersistentState("sales-history:page", 1);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [soldByFilter, setSoldByFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(true);
@@ -84,7 +87,12 @@ export default function SalesHistoryPage() {
       const res: PagedSales = await api.listSalesPaged(
         page,
         PAGE_SIZE,
-        toDateRange(fromDate, toDate)
+        {
+          ...toDateRange(fromDate, toDate),
+          search,
+          status: statusFilter,
+          soldBy: canManageSales ? soldByFilter : "",
+        }
       );
       setItems(res.data);
       setTotalItems(res.totalItems);
@@ -94,7 +102,7 @@ export default function SalesHistoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, fromDate, toDate]);
+  }, [page, fromDate, toDate, search, statusFilter, soldByFilter, canManageSales]);
 
   useEffect(() => {
     void load();
@@ -243,7 +251,47 @@ export default function SalesHistoryPage() {
       />
 
       <Container>
-        <div className="flex justify-end border-b border-[var(--border-subtle)] px-4 py-3 sm:px-6">
+        <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-6">
+          <div className="relative w-full sm:min-w-[220px] sm:flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fg-muted)]" />
+            <Input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by product name..."
+              className="pl-8"
+            />
+          </div>
+          <div className="w-full shrink-0 sm:w-44">
+            <Select
+              value={statusFilter}
+              aria-label="Filter by sale status"
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">All statuses</option>
+              <option value="completed">Successful receipts</option>
+              <option value="returned">Returned</option>
+              <option value="voided">Voided</option>
+            </Select>
+          </div>
+          {canManageSales && (
+            <div className="w-full shrink-0 sm:w-44">
+              <Input
+                value={soldByFilter}
+                onChange={(event) => {
+                  setSoldByFilter(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Filter by seller..."
+                aria-label="Filter by seller"
+              />
+            </div>
+          )}
           <DateRangeFilter
             fromDate={fromDate}
             toDate={toDate}

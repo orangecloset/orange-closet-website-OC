@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Minus, Plus, X } from "lucide-react";
 import { BagIcon } from "../components/icons";
+import type { Product } from "../../data/products";
 import { colorStock, hasSizeSelector, variantImage } from "../../data/products";
 import { parsePriceValue } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
@@ -20,14 +21,40 @@ function formatPeso(value: number): string {
 
 export default function BagPage() {
   usePageTitle("Shopping Bag");
-  const { getProduct, settings } = useCatalog();
+  const { fetchProductsByIds, settings } = useCatalog();
   const bag = useBag();
+  const productIds = useMemo(
+    () => Array.from(new Set(bag.items.map((item) => item.productId))),
+    [bag.items]
+  );
+  const [productsById, setProductsById] = useState<Record<string, Product>>({});
+  const [productsLoading, setProductsLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [inquiring, setInquiring] = useState(false);
   const [inquiryError, setInquiryError] = useState<string | null>(null);
   const [lastRef, setLastRef] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const isCustomer = getCatalogMode() === "share";
+
+  useEffect(() => {
+    let cancelled = false;
+    setProductsLoading(productIds.length > 0);
+    fetchProductsByIds(productIds)
+      .then((products) => {
+        if (!cancelled) {
+          setProductsById(Object.fromEntries(products.map((product) => [product.id, product])));
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) console.error("[catalog] failed to load bag products", error);
+      })
+      .finally(() => {
+        if (!cancelled) setProductsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchProductsByIds, productIds]);
 
   useEffect(() => {
     return () => {
@@ -40,7 +67,7 @@ export default function BagPage() {
   }
 
   const resolved = bag.items.map((item) => {
-    const product = getProduct(item.productId);
+    const product = productsById[item.productId];
     const color = product?.colors.find((c) => c.name === item.colorName);
     const needsSize = hasSizeSelector(color);
     const stock =
@@ -241,7 +268,7 @@ export default function BagPage() {
                       )}
                       {!available && (
                         <p className="mt-1 text-xs text-red-700">
-                          {!product || !color ? "Unavailable" : "Out of stock"}
+                          {productsLoading ? "Loading…" : !product || !color ? "Unavailable" : "Out of stock"}
                         </p>
                       )}
                     </div>

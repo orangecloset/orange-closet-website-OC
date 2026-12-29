@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Check, Minus, Plus, X } from "lucide-react";
 import { BagIcon, ShareIcon } from "../components/icons";
-import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages } from "../../data/products";
+import { TYPE_LABELS, colorStock, hasSizeSelector, productColorCss, variantImages, type Product } from "../../data/products";
 import { getSaleInfo } from "../../data/types";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
@@ -121,11 +121,35 @@ function Accordion({
 export default function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
   const [searchParams] = useSearchParams();
-  const { getProduct, productsByType, settings, types } = useCatalog();
+  const { fetchProduct, fetchProducts, settings, types } = useCatalog();
   const { addItem: addToBag, items: bagItems } = useBag();
   const viewport = useViewport();
-  const product = productId ? getProduct(productId) : undefined;
+  const [product, setProduct] = useState<Product | null>(null);
+  const [productLoading, setProductLoading] = useState(true);
+  const [similar, setSimilar] = useState<Product[]>([]);
   const colorParam = searchParams.get("color");
+
+  useEffect(() => {
+    if (!productId) {
+      setProduct(null);
+      setProductLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setProduct(null);
+    setProductLoading(true);
+    fetchProduct(productId, controller.signal)
+      .then(setProduct)
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        console.error("[catalog] failed to load product", error);
+        setProduct(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProductLoading(false);
+      });
+    return () => controller.abort();
+  }, [fetchProduct, productId]);
 
   const colorOrder: number[] = (() => {
     if (!product) return [];
@@ -568,14 +592,42 @@ export default function ProductDetailPage() {
     }
   };
 
-  const similar = useMemo(() => {
-    if (!product) return [];
-    const sameType = productsByType(product.type).filter((p) => p.id !== product.id);
-    const sameCategory = sameType.filter((p) => p.category === product.category);
-    const others = sameType.filter((p) => p.category !== product.category);
+  useEffect(() => {
+    if (!product) {
+      setSimilar([]);
+      return;
+    }
+    const controller = new AbortController();
     const limit = viewport === "mobile" ? 4 : viewport === "tablet" ? 6 : 8;
-    return [...sameCategory, ...others].slice(0, limit);
-  }, [product, productsByType, viewport]);
+    fetchProducts({
+      type: product.type,
+      category: product.category,
+      excludeId: product.id,
+      sort: "newest",
+      limit,
+    }, controller.signal)
+      .then((result) => {
+        if (result.data.length >= limit) {
+          setSimilar(result.data);
+          return;
+        }
+        return fetchProducts({
+          type: product.type,
+          excludeId: product.id,
+          excludeCategory: product.category,
+          sort: "newest",
+          limit: 30,
+        }, controller.signal).then((fallback) => {
+          setSimilar([...result.data, ...fallback.data].slice(0, limit));
+        });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          console.error("[catalog] failed to load related products", error);
+        }
+      });
+    return () => controller.abort();
+  }, [fetchProducts, product, viewport]);
 
   usePageTitle(
     product
@@ -888,6 +940,13 @@ export default function ProductDetailPage() {
   };
 
   if (!product) {
+    if (productLoading) {
+      return (
+        <section className="flex min-h-[50vh] items-center justify-center">
+          <span className="text-sm text-gray-500">Loading product…</span>
+        </section>
+      );
+    }
     return (
       <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
         <h1 className="text-2xl sm:text-3xl lg:text-4xl font-semibold mb-3">Product not found</h1>

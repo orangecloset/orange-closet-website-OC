@@ -105,6 +105,7 @@ export function invalidateProductActivities() {
 export type InventoryListParams = {
   page: number;
   search?: string;
+  changedBy?: string;
   kind?: string;
   from?: string;
   to?: string;

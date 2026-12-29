@@ -375,7 +375,7 @@ export function ProductActivityPanel({
                 setActor(event.target.value);
                 setPage(1);
               }}
-              placeholder="Filter by admin..."
+              placeholder="Filter by..."
             />
           </div>
           <div className="w-full shrink-0 lg:w-44">

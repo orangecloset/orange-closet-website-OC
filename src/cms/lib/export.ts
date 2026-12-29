@@ -526,6 +526,7 @@ export async function fetchAllStockMovements(params: {
   from?: string;
   to?: string;
   search?: string;
+  changedBy?: string;
   kind?: string;
 }): Promise<StockMovement[]> {
   const first = await api.listStockMovementsPaged({

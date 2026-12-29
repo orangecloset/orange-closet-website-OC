@@ -1593,9 +1593,9 @@ export default function SoldPage() {
                       {sale.productName}
                     </p>
                     {sale.receiptNo && (
-                      <Badge color="green" size="xsmall">
+                      <span className="text-xs text-[var(--fg-muted)]">
                         {sale.receiptNo}
-                      </Badge>
+                      </span>
                     )}
                   </div>
                   <p className="mt-0.5 text-xs text-[var(--fg-muted)]">

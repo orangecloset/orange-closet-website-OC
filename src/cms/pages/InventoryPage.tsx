@@ -73,6 +73,7 @@ export default function InventoryPage() {
   const [page, setPage] = usePersistentState("inventory:page", 1);
   const [query, setQuery] = usePersistentState("inventory:query", "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const [changedBy, setChangedBy] = useState("");
   const [kindFilter, setKindFilter] = usePersistentState("inventory:kind", "all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -105,6 +106,7 @@ export default function InventoryPage() {
           ? fetchAllStockMovements({
               ...range,
               search: debouncedQuery,
+              changedBy,
               kind: kindFilter,
             })
           : Promise.resolve([]),
@@ -155,6 +157,7 @@ export default function InventoryPage() {
   const movementsQuery = useStockMovementsPaged({
     page,
     search: debouncedQuery,
+    changedBy,
     kind: kindFilter,
     ...toDateRange(fromDate, toDate),
     limit: PAGE_SIZE,
@@ -278,6 +281,16 @@ export default function InventoryPage() {
               }}
               placeholder="Search by product name..."
               className="pl-8"
+            />
+          </div>
+          <div className="w-full shrink-0 lg:w-44">
+            <Input
+              value={changedBy}
+              onChange={(e) => {
+                setChangedBy(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Filter by..."
             />
           </div>
           <div className="w-full shrink-0 lg:w-44">

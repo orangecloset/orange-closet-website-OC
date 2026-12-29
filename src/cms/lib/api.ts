@@ -311,10 +311,17 @@ export const api = {
       `/api/sales/stats?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}&tz=${encodeURIComponent(params.tz)}`
     ),
 
-  listSalesPaged: (page: number, limit = 50, range?: { from?: string; to?: string }) => {
+  listSalesPaged: (
+    page: number,
+    limit = 50,
+    range?: { from?: string; to?: string; search?: string; status?: string; soldBy?: string }
+  ) => {
     const q = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (range?.from) q.set("from", range.from);
     if (range?.to) q.set("to", range.to);
+    if (range?.search?.trim()) q.set("search", range.search.trim());
+    if (range?.status && range.status !== "all") q.set("status", range.status);
+    if (range?.soldBy?.trim()) q.set("soldBy", range.soldBy.trim());
     return request<PagedSales>(`/api/sales?${q}`);
   },
 
@@ -342,6 +349,7 @@ export const api = {
   listStockMovementsPaged: (params: {
     page: number;
     search?: string;
+    changedBy?: string;
     kind?: string;
     limit?: number;
     from?: string;
@@ -352,6 +360,7 @@ export const api = {
       limit: String(params.limit ?? 50),
     });
     if (params.search?.trim()) q.set("search", params.search.trim());
+    if (params.changedBy?.trim()) q.set("changedBy", params.changedBy.trim());
     if (params.kind && params.kind !== "all") q.set("kind", params.kind);
     if (params.from) q.set("from", params.from);
     if (params.to) q.set("to", params.to);

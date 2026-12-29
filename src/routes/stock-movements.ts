@@ -36,6 +36,8 @@ app.get("/", async (c) => {
   const page = Math.max(1, Math.floor(Number(c.req.query("page")) || 1));
   const limit = Math.min(100, Math.max(1, Number(c.req.query("limit")) || 50));
   const search = typeof c.req.query("search") === "string" ? c.req.query("search")!.trim() : "";
+  const changedBy =
+    typeof c.req.query("changedBy") === "string" ? c.req.query("changedBy")!.trim() : "";
   const kind = typeof c.req.query("kind") === "string" ? c.req.query("kind")!.trim() : "";
   const fromRaw = c.req.query("from");
   const toRaw = c.req.query("to");
@@ -52,6 +54,11 @@ app.get("/", async (c) => {
   if (search) {
     conditions.push(
       ilike(schema.stockMovements.productName, `%${search.replace(/[%_]/g, "\\$&")}%`)
+    );
+  }
+  if (changedBy) {
+    conditions.push(
+      ilike(schema.stockMovements.changedBy, `%${changedBy.replace(/[%_]/g, "\\$&")}%`)
     );
   }
   if (
