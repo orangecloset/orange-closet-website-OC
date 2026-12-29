@@ -45,8 +45,20 @@ export function useProductSuggestions(query: string) {
   });
 }
 
+export const categoryCountKeys = {
+  all: ["category-counts"] as const,
+};
+
+export function useCategoryProductCounts() {
+  return useQuery({
+    queryKey: categoryCountKeys.all,
+    queryFn: () => api.getCategoryProductCounts(),
+  });
+}
+
 export function invalidateProducts() {
   void queryClient.invalidateQueries({ queryKey: productKeys.all });
+  void queryClient.invalidateQueries({ queryKey: categoryCountKeys.all });
   void queryClient.invalidateQueries({ queryKey: ["product-activities"] });
   invalidateDashboard();
 }
@@ -93,6 +105,7 @@ export function invalidateProductActivities() {
 export type InventoryListParams = {
   page: number;
   search?: string;
+  changedBy?: string;
   kind?: string;
   from?: string;
   to?: string;
@@ -145,11 +158,12 @@ export function useDashboardRecentProducts() {
   });
 }
 
-export function useDashboardSalesStats(params: SalesStatsParams) {
+export function useDashboardSalesStats(params: SalesStatsParams, enabled = true) {
   return useQuery({
     queryKey: dashboardKeys.sales(params),
     queryFn: () => api.getSalesStats(params),
     staleTime: DASHBOARD_STALE_MS,
+    enabled,
   });
 }
 

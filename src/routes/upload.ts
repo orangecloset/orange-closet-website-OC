@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import type { Env } from "../env.js";
 
 const DEFAULT_FOLDER = "orange-closet";
@@ -12,8 +12,12 @@ const ALLOWED_FOLDERS = new Set([
 type UploadContext = Context<{ Bindings: Env }>;
 
 async function signUpload(c: UploadContext) {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const cloudName = c.env.VITE_CLOUDINARY_CLOUD_NAME || c.env.CLOUDINARY_CLOUD_NAME;

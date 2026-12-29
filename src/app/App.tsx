@@ -23,7 +23,7 @@ import { getCatalogToken, getCatalogMode } from "./lib/access";
 
 export default function App() {
   const [shareOpen, setShareOpen] = useState(false);
-  const { newArrivals, bestSellerProducts, onSaleProducts, settings, locked } = useCatalog();
+  const { settings, homepage, locked } = useCatalog();
   const { pathname } = useLocation();
   useScrollRestoration();
 
@@ -58,15 +58,31 @@ export default function App() {
           <Route path="/shopping-bag" element={<BagPage />} />
           <Route
             path="/new-arrivals"
-            element={<CollectionPage title="New Arrivals" products={newArrivals} />}
+            element={
+              <CollectionPage
+                title="New Arrivals"
+                query={{ sort: "newest", newWithinDays: settings.newArrivalDays }}
+              />
+            }
           />
           <Route
             path="/best-sellers"
-            element={<CollectionPage title="Best Sellers" products={bestSellerProducts} />}
+            element={
+              <CollectionPage
+                title="Best Sellers"
+                productIds={homepage.bestSellerIds}
+              />
+            }
           />
           <Route
             path="/sale"
-            element={<CollectionPage title="On Sale" products={onSaleProducts} variant="sale" />}
+            element={
+              <CollectionPage
+                title="On Sale"
+                query={{ onSale: true, sort: "newest" }}
+                variant="sale"
+              />
+            }
           />
           <Route path="/:type/:category" element={<CategoryPage />} />
           <Route path="/:type" element={<CategoryPage />} />

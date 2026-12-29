@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import { rateLimit } from "../lib/ratelimit.js";
 import { getCatalogAccess } from "../lib/catalog.js";
 import type { Env } from "../env.js";
@@ -36,8 +36,12 @@ app.put("/", async (c) => {
     return c.json({ error: "Too many requests. Please try again later." }, 429);
   }
 
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const body = await c.req.json<{ key?: string; value?: unknown }>();

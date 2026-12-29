@@ -67,6 +67,11 @@ export type PagedProducts = {
   hasPrevPage: boolean;
 };
 
+export type CategoryProductCounts = {
+  byType: Record<string, number>;
+  bySubcategory: Record<string, Record<string, number>>;
+};
+
 export type ProductStats = {
   total: number;
   active: number;
@@ -214,6 +219,9 @@ export const api = {
 
   getProductStats: () => request<ProductStats>("/api/products?stats=1"),
 
+  getCategoryProductCounts: () =>
+    request<CategoryProductCounts>("/api/products/category-counts"),
+
   patchProduct: (id: string, patch: Record<string, unknown>) =>
     request<{ ok: true }>(`/api/products/${id}`, {
       method: "PATCH",
@@ -303,10 +311,17 @@ export const api = {
       `/api/sales/stats?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}&tz=${encodeURIComponent(params.tz)}`
     ),
 
-  listSalesPaged: (page: number, limit = 50, range?: { from?: string; to?: string }) => {
+  listSalesPaged: (
+    page: number,
+    limit = 50,
+    range?: { from?: string; to?: string; search?: string; status?: string; soldBy?: string }
+  ) => {
     const q = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (range?.from) q.set("from", range.from);
     if (range?.to) q.set("to", range.to);
+    if (range?.search?.trim()) q.set("search", range.search.trim());
+    if (range?.status && range.status !== "all") q.set("status", range.status);
+    if (range?.soldBy?.trim()) q.set("soldBy", range.soldBy.trim());
     return request<PagedSales>(`/api/sales?${q}`);
   },
 
@@ -334,6 +349,7 @@ export const api = {
   listStockMovementsPaged: (params: {
     page: number;
     search?: string;
+    changedBy?: string;
     kind?: string;
     limit?: number;
     from?: string;
@@ -344,6 +360,7 @@ export const api = {
       limit: String(params.limit ?? 50),
     });
     if (params.search?.trim()) q.set("search", params.search.trim());
+    if (params.changedBy?.trim()) q.set("changedBy", params.changedBy.trim());
     if (params.kind && params.kind !== "all") q.set("kind", params.kind);
     if (params.from) q.set("from", params.from);
     if (params.to) q.set("to", params.to);
@@ -403,25 +420,34 @@ export const api = {
   listUsers: () =>
     request<CmsUser[]>("/api/users"),
 
+  getMyAccount: () =>
+    request<CmsUser>("/api/account/me"),
+
   updateOwnProfile: (input: { name?: string; email?: string }) =>
     request<{ ok: true }>("/api/account/profile", {
       method: "PATCH",
       body: JSON.stringify(input),
     }),
 
-  createUser: (input: { name: string; email: string; password: string }) =>
+  createUser: (input: { name: string; email: string; password: string; role?: "admin" | "staff" }) =>
     request<{ ok: true }>("/api/users", {
       method: "POST",
       body: JSON.stringify(input),
     }),
 
-  setUserRole: (id: string, role: "staff" | "pending") =>
+  setUserRole: (id: string, role: "admin" | "staff") =>
     request<{ ok: true }>(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }),
 
-  updateAccount: (id: string, input: { name?: string; email?: string }) =>
+  setUserBlocked: (id: string, blocked: boolean) =>
+    request<{ ok: true }>(`/api/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ blocked }),
+    }),
+
+  updateAccount: (id: string, input: { name?: string; email?: string; role?: "admin" | "staff" }) =>
     request<{ ok: true }>(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify(input),
@@ -436,5 +462,6 @@ export type CmsUser = {
   email: string;
   name: string;
   role: string;
+  blocked?: boolean;
   createdAt: string;
 };

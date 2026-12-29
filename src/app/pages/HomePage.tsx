@@ -8,6 +8,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import ImageWithFallback from "../components/ImageWithFallback";
 import BrandMarquee from "../components/BrandMarquee";
 import ProductCard from "../components/ProductCard";
+import type { Product } from "../../data/products";
 
 function HeroBlocks({ heroes, imageClickable }: { heroes: HomepageHero[]; imageClickable: boolean }) {
   const viewport = useViewport();
@@ -156,15 +157,67 @@ function HeroBlocks({ heroes, imageClickable }: { heroes: HomepageHero[]; imageC
 export default function HomePage() {
   usePageTitle();
   const viewport = useViewport();
-  const { homepage, newArrivals, bestSellerProducts, onSaleProducts, getProduct } = useCatalog();
+  const { homepage, settings, fetchProducts, fetchProductsByIds } = useCatalog();
+  const [featuredItems, setFeaturedItems] = useState<Product[]>([]);
+  const [newArrivals, setNewArrivals] = useState<Product[]>([]);
+  const [bestSellerProducts, setBestSellerProducts] = useState<Product[]>([]);
+  const [onSaleProducts, setOnSaleProducts] = useState<Product[]>([]);
   const [featuredPaused, setFeaturedPaused] = useState(false);
   const [showFeaturedSideArrows, setShowFeaturedSideArrows] = useState(false);
   const featuredContainerRef = useRef<HTMLDivElement>(null);
 
   const featuredCols = viewport === "desktop" ? 4 : viewport === "tablet" ? 3 : 2;
-  const featuredItems = homepage.featuredIds
-    .map((id) => getProduct(id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+  useEffect(() => {
+    let cancelled = false;
+    fetchProductsByIds(homepage.featuredIds)
+      .then((products) => {
+        if (!cancelled) setFeaturedItems(products);
+      })
+      .catch((error: unknown) => console.error("[catalog] failed to load featured products", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchProductsByIds, homepage.featuredIds]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchProductsByIds(homepage.bestSellerIds)
+      .then((products) => {
+        if (!cancelled) setBestSellerProducts(products);
+      })
+      .catch((error: unknown) => console.error("[catalog] failed to load best sellers", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchProductsByIds, homepage.bestSellerIds]);
+
+  useEffect(() => {
+    if (!homepage.showNewArrivals) {
+      setNewArrivals([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetchProducts({ limit: 12, sort: "newest", newWithinDays: settings.newArrivalDays }, controller.signal)
+      .then((result) => setNewArrivals(result.data))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) console.error("[catalog] failed to load new arrivals", error);
+      });
+    return () => controller.abort();
+  }, [fetchProducts, homepage.showNewArrivals, settings.newArrivalDays]);
+
+  useEffect(() => {
+    if (!homepage.showOnSale) {
+      setOnSaleProducts([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetchProducts({ limit: 12, sort: "newest", onSale: true }, controller.signal)
+      .then((result) => setOnSaleProducts(result.data))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) console.error("[catalog] failed to load sale products", error);
+      });
+    return () => controller.abort();
+  }, [fetchProducts, homepage.showOnSale]);
   const visibleOnSale = onSaleProducts.slice(0, viewport === "mobile" ? 4 : viewport === "tablet" ? 3 : 4);
   const visibleBestSellers = bestSellerProducts.slice(0, viewport === "mobile" ? 4 : viewport === "tablet" ? 3 : 4);
   const visibleNewArrivals = newArrivals.slice(0, viewport === "mobile" ? 4 : viewport === "tablet" ? 3 : 4);

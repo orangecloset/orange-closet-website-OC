@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, desc, eq, ilike, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import type { Env } from "../env.js";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -24,14 +24,20 @@ function toApiMovement(r: typeof schema.stockMovements.$inferSelect) {
 }
 
 app.get("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
   const db = getDb(c.env);
 
   const page = Math.max(1, Math.floor(Number(c.req.query("page")) || 1));
   const limit = Math.min(100, Math.max(1, Number(c.req.query("limit")) || 50));
   const search = typeof c.req.query("search") === "string" ? c.req.query("search")!.trim() : "";
+  const changedBy =
+    typeof c.req.query("changedBy") === "string" ? c.req.query("changedBy")!.trim() : "";
   const kind = typeof c.req.query("kind") === "string" ? c.req.query("kind")!.trim() : "";
   const fromRaw = c.req.query("from");
   const toRaw = c.req.query("to");
@@ -48,6 +54,11 @@ app.get("/", async (c) => {
   if (search) {
     conditions.push(
       ilike(schema.stockMovements.productName, `%${search.replace(/[%_]/g, "\\$&")}%`)
+    );
+  }
+  if (changedBy) {
+    conditions.push(
+      ilike(schema.stockMovements.changedBy, `%${changedBy.replace(/[%_]/g, "\\$&")}%`)
     );
   }
   if (
@@ -95,8 +106,12 @@ app.get("/", async (c) => {
 });
 
 app.get("/stats", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
   const db = getDb(c.env);
 

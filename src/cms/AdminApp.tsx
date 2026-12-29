@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Route, Routes, Link, useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes } from "lucide-react";
-import { isAuthenticated, logout, getCmsSession } from "./store/auth";
+import { NavLink, Navigate, Route, Routes, Link, useNavigate, useLocation } from "react-router-dom";
+import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes, User } from "lucide-react";
+import { isAuthenticated, logout, getCmsSession, isAdminOrAbove } from "./store/auth";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queries";
 import { CmsProvider } from "./store/cmsStore";
@@ -30,24 +30,33 @@ const NAV_SECTIONS = [
   {
     label: "Main",
     items: [
-      { label: "Dashboard", to: "/cms-admin", icon: LayoutDashboard, end: true },
-      { label: "Sell", to: "/cms-admin/sell", icon: ShoppingBag, end: false },
-      { label: "Products", to: "/cms-admin/products", icon: Package, end: false },
-      { label: "Inventory", to: "/cms-admin/inventory", icon: Boxes, end: false },
-      { label: "Categories", to: "/cms-admin/categories", icon: Tags, end: false },
+      { label: "Dashboard", to: "/cms-admin", icon: LayoutDashboard, end: true, staffAllowed: true },
+      { label: "Sell", to: "/cms-admin/sell", icon: ShoppingBag, end: false, staffAllowed: true },
+      { label: "Products", to: "/cms-admin/products", icon: Package, end: false, staffAllowed: true },
+      { label: "Inventory", to: "/cms-admin/inventory", icon: Boxes, end: false, staffAllowed: false },
+      { label: "Categories", to: "/cms-admin/categories", icon: Tags, end: false, staffAllowed: false },
     ],
   },
   {
     label: "Content",
     items: [
-      { label: "Homepage", to: "/cms-admin/homepage", icon: Home, end: false },
-      { label: "About", to: "/cms-admin/about", icon: Info, end: false },
+      { label: "Homepage", to: "/cms-admin/homepage", icon: Home, end: false, staffAllowed: false },
+      { label: "About", to: "/cms-admin/about", icon: Info, end: false, staffAllowed: false },
     ],
   },
 ];
 
+function RequireAdmin({ children }: { children: React.ReactNode }) {
+  const role = getCmsSession()?.user?.role;
+  if (!isAdminOrAbove(role)) {
+    return <Navigate to="/cms-admin" replace />;
+  }
+  return <>{children}</>;
+}
+
 const SETTINGS_ITEM = { label: "Settings", to: "/cms-admin/settings", icon: Settings, end: false };
 const ACCOUNTS_ITEM = { label: "Accounts", to: "/cms-admin/accounts", icon: Users, end: false };
+const MY_ACCOUNT_ITEM = { label: "My Account", to: "/cms-admin/accounts", icon: User, end: false };
 
 const NAV_TITLES: Record<string, string> = {
   "/cms-admin": "Dashboard",
@@ -210,6 +219,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const mainRef = useRef<HTMLElement>(null);
   useCmsScrollRestoration(mainRef);
   const me = getCmsSession()?.user ?? null;
+  const canAccessAdmin = isAdminOrAbove(me?.role);
   const { settings } = useCms();
   const navCollapsed = isDesktop ? collapsed : false;
 
@@ -219,7 +229,10 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
     navigate("/cms-admin", { replace: true });
   };
 
-  const currentTitle = NAV_TITLES[location.pathname] ?? "Products";
+  const currentTitle =
+    !canAccessAdmin && location.pathname === "/cms-admin/accounts"
+      ? "My Account"
+      : (NAV_TITLES[location.pathname] ?? "Products");
 
   useEffect(() => {
     document.title = `${currentTitle} · ${settings.storeName || "Store"} CMS`;
@@ -314,19 +327,32 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <nav className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
-          {NAV_SECTIONS.map((section) => (
-            <div key={section.label} className="flex flex-col gap-0.5">
-              <SidebarSectionTitle label={section.label} collapsed={navCollapsed} divider={section.label !== "Main"} />
-              {section.items.map((item) => (
-                <SidebarNavItem key={item.to} item={item} collapsed={navCollapsed} />
-              ))}
+          {NAV_SECTIONS.map((section) => {
+            const visibleItems = section.items.filter(
+              (item) => canAccessAdmin || item.staffAllowed
+            );
+            if (visibleItems.length === 0) return null;
+            return (
+              <div key={section.label} className="flex flex-col gap-0.5">
+                <SidebarSectionTitle label={section.label} collapsed={navCollapsed} divider={section.label !== "Main"} />
+                {visibleItems.map((item) => (
+                  <SidebarNavItem key={item.to} item={item} collapsed={navCollapsed} />
+                ))}
+              </div>
+            );
+          })}
+          {canAccessAdmin ? (
+            <div className="mt-auto flex flex-col gap-0.5">
+              <SidebarSectionTitle label="Settings" collapsed={navCollapsed} />
+              <SidebarNavItem item={SETTINGS_ITEM} collapsed={navCollapsed} />
+              <SidebarNavItem item={ACCOUNTS_ITEM} collapsed={navCollapsed} />
             </div>
-          ))}
-          <div className="mt-auto flex flex-col gap-0.5">
-            <SidebarSectionTitle label="Settings" collapsed={navCollapsed} />
-            <SidebarNavItem item={SETTINGS_ITEM} collapsed={navCollapsed} />
-            <SidebarNavItem item={ACCOUNTS_ITEM} collapsed={navCollapsed} />
-          </div>
+          ) : (
+            <div className="mt-auto flex flex-col gap-0.5">
+              <SidebarSectionTitle label="Account" collapsed={navCollapsed} />
+              <SidebarNavItem item={MY_ACCOUNT_ITEM} collapsed={navCollapsed} />
+            </div>
+          )}
         </nav>
 
         <div className="flex flex-col gap-0.5 border-t border-[var(--border-base)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3">
@@ -380,14 +406,14 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
             <Route path="sell" element={<SoldPage />} />
             <Route path="sales-history" element={<SalesHistoryPage />} />
             <Route path="products" element={<ProductsPage />} />
-            <Route path="products/new" element={<ProductFormPage />} />
-            <Route path="products/:productId/edit" element={<ProductFormPage />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="homepage" element={<HomepagePage />} />
-            <Route path="about" element={<AboutPage />} />
-            <Route path="categories" element={<TypesPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="legal/:slug/edit" element={<LegalEditorPage />} />
+            <Route path="products/new" element={<RequireAdmin><ProductFormPage /></RequireAdmin>} />
+            <Route path="products/:productId/edit" element={<RequireAdmin><ProductFormPage /></RequireAdmin>} />
+            <Route path="inventory" element={<RequireAdmin><InventoryPage /></RequireAdmin>} />
+            <Route path="homepage" element={<RequireAdmin><HomepagePage /></RequireAdmin>} />
+            <Route path="about" element={<RequireAdmin><AboutPage /></RequireAdmin>} />
+            <Route path="categories" element={<RequireAdmin><TypesPage /></RequireAdmin>} />
+            <Route path="settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
+            <Route path="legal/:slug/edit" element={<RequireAdmin><LegalEditorPage /></RequireAdmin>} />
             <Route path="accounts" element={<AccountsPage />} />
           </Routes>
         </main>

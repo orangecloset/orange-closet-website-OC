@@ -1,4 +1,11 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
+
+const DOT_R = 3.25;
+
+type DotIconProps = SVGProps<SVGSVGElement> & {
+  hasDot?: boolean;
+  dotColor?: string;
+};
 
 function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGElement>) {
   return (
@@ -17,12 +24,59 @@ function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGEle
   );
 }
 
-export function BagIcon(props: SVGProps<SVGSVGElement>) {
+function DotIconBase({
+  hasDot,
+  dotColor = "#000",
+  dotY,
+  children,
+  ...props
+}: DotIconProps & { dotY: number }) {
+  const id = useId();
+  const dotX = 16.25 + DOT_R;
+
   return (
-    <IconBase {...props}>
+    <IconBase overflow="visible" {...props}>
+      {hasDot && (
+        <mask
+          id={id}
+          maskUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="28"
+          height="24"
+        >
+          <rect width="28" height="24" fill="white" stroke="none" />
+          <circle
+            cx={dotX}
+            cy={dotY}
+            r={DOT_R + 0.75}
+            fill="black"
+            stroke="none"
+          />
+        </mask>
+      )}
+      <g mask={hasDot ? `url(#${id})` : undefined}>{children}</g>
+      {hasDot && (
+        <circle cx={dotX} cy={dotY} r={DOT_R} fill={dotColor} stroke="none" />
+      )}
+    </IconBase>
+  );
+}
+
+export function BagIcon(props: DotIconProps) {
+  return (
+    <DotIconBase dotY={8} {...props}>
       <path d="M5.5 8.5h13l1 11.75h-15l1-11.75Z" />
       <path d="M9 8.5V6.75a3 3 0 0 1 6 0V8.5" />
-    </IconBase>
+    </DotIconBase>
+  );
+}
+
+export function MenuIcon(props: DotIconProps) {
+  return (
+    <DotIconBase dotY={7} {...props}>
+      <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />
+    </DotIconBase>
   );
 }
 

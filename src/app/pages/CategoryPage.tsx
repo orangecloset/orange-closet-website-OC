@@ -1,15 +1,15 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { useParams, useLocation, Link } from "react-router-dom";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useParams, Link } from "react-router-dom";
 import { Check, ChevronDown, ChevronLeft, SlidersHorizontal } from "lucide-react";
 import type { Product, ProductColor, ProductType } from "../../data/products";
 import { productColorCss } from "../../data/products";
-import { getSaleInfo } from "../../data/types";
-import { useCatalog } from "../context/CatalogContext";
-import { useViewport } from "../hooks/useViewport";
+import { useCatalog, type CatalogProductPage } from "../context/CatalogContext";
 import NotFoundPage from "./NotFoundPage";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { useViewport } from "../hooks/useViewport";
 import ProductCard from "../components/ProductCard";
 import ImageWithFallback from "../components/ImageWithFallback";
+import { ProductCardSkeleton } from "../components/ProductCardSkeleton";
 
 const SORT_OPTIONS = [
   { label: "Newest", value: "newest" },
@@ -27,29 +27,78 @@ const SORT_DISPLAY: Record<string, string> = {
   "name-desc": "Z to A",
 };
 
-function parsePrice(price: string): number {
-  return parseFloat(price.replace(/[^0-9.]/g, "")) || 0;
+const CATEGORY_CACHE_TTL_MS = 5 * 60 * 1000;
+const CATEGORY_CACHE_STALE_MS = 30 * 1000;
+const CATEGORY_CACHE_MAX_ENTRIES = 40;
+
+type CachedCategoryPage = {
+  result: CatalogProductPage;
+  cachedAt: number;
+};
+
+type CachedCategory = {
+  pages: Map<number, CachedCategoryPage>;
+  lastAccessed: number;
+};
+
+const categoryCache = new Map<string, CachedCategory>();
+
+function getCachedCategory(key: string): CachedCategory | undefined {
+  const cached = categoryCache.get(key);
+  if (!cached) return undefined;
+  const now = Date.now();
+  for (const [page, entry] of cached.pages) {
+    if (now - entry.cachedAt > CATEGORY_CACHE_TTL_MS) cached.pages.delete(page);
+  }
+  if (cached.pages.size === 0) {
+    categoryCache.delete(key);
+    return undefined;
+  }
+  cached.lastAccessed = now;
+  return cached;
 }
 
-function hasNumericPrice(price: string): boolean {
-  return /\d/.test(price);
+function cacheCategoryPage(key: string, page: number, result: CatalogProductPage): void {
+  const now = Date.now();
+  const cached = getCachedCategory(key) ?? { pages: new Map(), lastAccessed: now };
+  if (page === 1) {
+    for (const cachedPage of cached.pages.keys()) {
+      if (cachedPage !== 1) cached.pages.delete(cachedPage);
+    }
+  }
+  cached.pages.set(page, { result, cachedAt: now });
+  cached.lastAccessed = now;
+  categoryCache.set(key, cached);
+  while (categoryCache.size > CATEGORY_CACHE_MAX_ENTRIES) {
+    const oldestKey = Array.from(categoryCache.entries())
+      .sort(([, a], [, b]) => a.lastAccessed - b.lastAccessed)[0]?.[0];
+    if (!oldestKey) break;
+    categoryCache.delete(oldestKey);
+  }
 }
 
-function sortByPrice(items: Product[], direction: 1 | -1) {
-  const withNumeric = items.filter((p) => hasNumericPrice(p.price));
-  const withoutNumeric = items.filter((p) => !hasNumericPrice(p.price));
-  withNumeric.sort((a, b) => (parsePrice(a.price) - parsePrice(b.price)) * direction);
-  return [...withNumeric, ...withoutNumeric];
-}
-
-function isOnSale(product: Product): boolean {
-  return getSaleInfo(product.price, product.compareAtPrice).onSale;
+function getCachedCategoryResults(cached: CachedCategory) {
+  const firstPage = cached.pages.get(1)?.result;
+  if (!firstPage) return null;
+  const products: Product[] = [];
+  for (let page = 1; page <= firstPage.totalPages; page += 1) {
+    const result = cached.pages.get(page)?.result;
+    if (!result) break;
+    products.push(...result.data);
+  }
+  return {
+    products,
+    totalItems: firstPage.totalItems,
+    totalPages: firstPage.totalPages,
+    facets: firstPage.facets,
+  };
 }
 
 export default function CategoryPage() {
   const { type, category } = useParams<{ type?: string; category?: string }>();
-  const location = useLocation();
-  const { productsByType, types, loading } = useCatalog();
+  const { fetchProducts, types, loading } = useCatalog();
+  const viewport = useViewport();
+  const pageSize = viewport === "desktop" ? 32 : 30;
   const [sortBy, setSortBy] = useState("newest");
   const [sortOpen, setSortOpen] = useState(false);
   const [brand, setBrand] = useState("");
@@ -58,6 +107,16 @@ export default function CategoryPage() {
   const [selectedColor, setSelectedColor] = useState<string>("");
   const [availability, setAvailability] = useState<"all" | "available" | "sold">("all");
   const [onSaleOnly, setOnSaleOnly] = useState(false);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const [availableColors, setAvailableColors] = useState<Pick<ProductColor, "name" | "hex" | "hexes">[]>([]);
+  const [hasSaleItems, setHasSaleItems] = useState(false);
   const brandRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
   const sortRef = useRef<HTMLDivElement>(null);
@@ -90,6 +149,8 @@ export default function CategoryPage() {
     setSelectedColor("");
     setAvailability("all");
     setOnSaleOnly(false);
+    setPage(1);
+    setProducts([]);
   }, [type, category]);
 
   useEffect(() => {
@@ -178,101 +239,106 @@ export default function CategoryPage() {
     };
   }, [filterOpen]);
 
-  const brandOptions = useMemo(() => {
-    if (!productType) return [];
-    const base = productsByType(productType);
-    return Array.from(new Set(base.map((p) => p.brand))).sort();
-  }, [productType, productsByType]);
-
-  const baseProducts = useMemo(() => {
-    if (!productType) return [];
-    return category
-      ? productsByType(productType).filter((p) => p.category === category)
-      : [...productsByType(productType)];
-  }, [productType, category, productsByType]);
-
-  const hasSaleItems = useMemo(() => baseProducts.some(isOnSale), [baseProducts]);
-
-  const filtered = useMemo(() => {
-    let items = [...baseProducts];
-    if (brand) items = items.filter((p) => p.brand === brand);
-    if (selectedColor) {
-      items = items.filter((p) =>
-        p.colors.some((c) => c.name === selectedColor)
-      );
-    }
-    if (availability === "available") {
-      items = items.filter((p) => p.inStock !== false);
-    } else if (availability === "sold") {
-      items = items.filter((p) => p.inStock === false);
-    }
-    if (onSaleOnly) {
-      items = items.filter(isOnSale);
-    }
-
-    const sorted = (() => {
-      switch (sortBy) {
-        case "price-asc":
-          return sortByPrice(items, 1);
-        case "price-desc":
-          return sortByPrice(items, -1);
-        case "name-asc":
-          return items.sort((a, b) => a.name.localeCompare(b.name));
-        case "name-desc":
-          return items.sort((a, b) => b.name.localeCompare(a.name));
-        default:
-          return items;
-      }
-    })();
-
-    if (availability !== "sold") {
-      const inStock = sorted.filter((p) => p.inStock !== false);
-      const soldOut = sorted.filter((p) => p.inStock === false);
-      return [...inStock, ...soldOut];
-    }
-    return sorted;
-  }, [baseProducts, sortBy, brand, selectedColor, availability, onSaleOnly]);
-
-  const availableColors = useMemo(() => {
-    const colorMap = new Map<string, ProductColor>();
-    for (const p of baseProducts) {
-      for (const c of p.colors) {
-        if (!colorMap.has(c.name)) colorMap.set(c.name, c);
-      }
-    }
-    return Array.from(colorMap.values());
-  }, [baseProducts]);
-
-  const viewport = useViewport();
-  const cols = viewport === "desktop" ? 4 : viewport === "tablet" ? 3 : 2;
-  const defaultRows = viewport === "desktop" ? 8 : viewport === "tablet" ? 10 : 14;
-  const storageKey = `cat-loaded-rows-${location.pathname}`;
-  const [loadedRows, setLoadedRows] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem(storageKey);
-      return saved ? Number(saved) : defaultRows;
-    } catch { return defaultRows; }
-  });
-  const isInitialMount = useRef(true);
+  const queryKey = JSON.stringify([
+    type,
+    category,
+    sortBy,
+    brand,
+    selectedColor,
+    availability,
+    onSaleOnly,
+    pageSize,
+  ]);
+  const previousQueryKey = useRef(queryKey);
 
   useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
+    if (!productType || loading) return;
+    if (previousQueryKey.current !== queryKey) {
+      previousQueryKey.current = queryKey;
+      const cached = getCachedCategory(queryKey);
+      const cachedResults = cached ? getCachedCategoryResults(cached) : null;
+      setProducts(cachedResults?.products ?? []);
+      setTotalItems(cachedResults?.totalItems ?? 0);
+      setTotalPages(cachedResults?.totalPages ?? 1);
+      setBrandOptions(cachedResults?.facets.brands ?? []);
+      setAvailableColors(cachedResults?.facets.colors ?? []);
+      setHasSaleItems(cachedResults?.facets.hasSale ?? false);
+      setListError(null);
+      if (page !== 1) {
+        setPage(1);
+        return;
+      }
     }
-    setLoadedRows(defaultRows);
-    try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
-  }, [type, category, sortBy, brand, selectedColor, availability, onSaleOnly, viewport, defaultRows, storageKey]);
 
-  useEffect(() => {
-    try { sessionStorage.setItem(storageKey, String(loadedRows)); } catch { /* ignore */ }
-  }, [storageKey, loadedRows]);
+    const cached = getCachedCategory(queryKey);
+    const cachedPage = cached?.pages.get(page);
+    if (cachedPage) {
+      const cachedResults = getCachedCategoryResults(cached!);
+      if (cachedResults) {
+        setProducts(cachedResults.products);
+        setTotalItems(cachedResults.totalItems);
+        setTotalPages(cachedResults.totalPages);
+        if (page === 1) {
+          setBrandOptions(cachedResults.facets.brands);
+          setAvailableColors(cachedResults.facets.colors);
+          setHasSaleItems(cachedResults.facets.hasSale);
+        }
+      }
+      if (Date.now() - cachedPage.cachedAt < CATEGORY_CACHE_STALE_MS) {
+        setListError(null);
+        setListLoading(false);
+        return;
+      }
+    }
 
-  const visibleProducts = useMemo(
-    () => filtered.slice(0, loadedRows * cols),
-    [filtered, loadedRows, cols]
-  );
-  const hiddenCount = Math.max(0, filtered.length - visibleProducts.length);
+    const controller = new AbortController();
+    setListLoading(true);
+    setListError(null);
+    fetchProducts(
+      {
+        page,
+        limit: pageSize,
+        type: productType,
+        category,
+        brand,
+        color: selectedColor,
+        availability: availability === "all" ? undefined : availability === "sold" ? "soldout" : "available",
+        onSale: onSaleOnly,
+        stockFirst: availability !== "sold",
+        sort: sortBy as "newest" | "price-asc" | "price-desc" | "name-asc" | "name-desc",
+        includeFacets: page === 1,
+      },
+      controller.signal
+    )
+      .then((result) => {
+      cacheCategoryPage(queryKey, page, result);
+      const updatedCache = getCachedCategory(queryKey);
+      const cachedResults = updatedCache ? getCachedCategoryResults(updatedCache) : null;
+      if (cachedResults) {
+        setProducts(cachedResults.products);
+        setTotalItems(cachedResults.totalItems);
+        setTotalPages(cachedResults.totalPages);
+      }
+        if (page === 1) {
+          setBrandOptions(result.facets.brands);
+          setAvailableColors(result.facets.colors);
+          setHasSaleItems(result.facets.hasSale);
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        console.error("[catalog] failed to load category products", error);
+        setListError("Couldn't load products. Please try again.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setListLoading(false);
+      });
+    return () => controller.abort();
+  }, [
+    fetchProducts, productType, category, brand, selectedColor, availability,
+    onSaleOnly, sortBy, page, loading, retryKey, queryKey,
+    pageSize,
+  ]);
 
   const typeLabel = cmsType?.label ?? (productType as string);
 
@@ -353,6 +419,7 @@ export default function CategoryPage() {
                 <Link
                   key={cat.slug}
                   to={cat.slug ? `/${type}/${cat.slug}` : `/${type}`}
+                  state={cat.slug ? { preserveCategoryScroll: true } : undefined}
                   className={`text-xs uppercase tracking-widest font-medium whitespace-nowrap px-4 py-2 border transition-colors ${
                     isActive
                       ? "bg-black text-white border-black"
@@ -406,7 +473,7 @@ export default function CategoryPage() {
 
       <section className="px-2.5 sm:px-3.5 lg:px-10 mt-6 mb-6">
         <div className="flex items-center justify-between border-b border-gray-200 pb-3">
-          <p className="text-xs text-gray-500">{filtered.length} Products</p>
+          <p className="text-xs text-gray-500">{totalItems} Products</p>
           <div className="flex items-center gap-3">
             <div className="relative" ref={sortRef}>
               <button
@@ -536,24 +603,61 @@ export default function CategoryPage() {
         </div>
       </section>
 
-      {filtered.length > 0 ? (
+      {listError && products.length === 0 ? (
+        <section className="mb-16 px-2.5 sm:px-3.5 lg:px-10">
+          <div className="py-16 text-center text-sm text-gray-500">
+            <p>{listError}</p>
+            <button
+              type="button"
+              onClick={() => setRetryKey((current) => current + 1)}
+              className="mt-3 underline underline-offset-2 hover:text-black"
+            >
+              Try again
+            </button>
+          </div>
+        </section>
+      ) : products.length > 0 ? (
         <section className="mb-16 px-2.5 sm:px-3.5 lg:px-10">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-            {visibleProducts.map((product) => (
+            {products.map((product) => (
               <ProductCard key={product.id} product={product} variant="full" preferColor={selectedColor} />
             ))}
           </div>
-          {hiddenCount > 0 && (
+          {listError && (
+            <p className="mt-4 text-center text-sm text-gray-500">
+              {listError}{" "}
+              <button
+                type="button"
+                onClick={() => setRetryKey((current) => current + 1)}
+                className="underline underline-offset-2 hover:text-black"
+              >
+                Try again
+              </button>
+            </p>
+          )}
+          {page < totalPages && (
             <div className="flex justify-center mt-8 px-2 sm:px-4 lg:px-6">
               <button
                 type="button"
-                onClick={() => setLoadedRows((n) => n + 8)}
+                disabled={listLoading}
+                onClick={() => setPage((current) => current + 1)}
                 className="border border-black bg-white px-8 py-2.5 text-xs uppercase tracking-widest font-medium text-gray-900 transition-colors hover:bg-black hover:text-white"
               >
-                View more
+                {listLoading ? "Loading..." : "View more"}
               </button>
             </div>
           )}
+        </section>
+      ) : listLoading ? (
+        <section className="mb-16 px-2.5 sm:px-3.5 lg:px-10">
+          <div
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+            aria-label="Loading products"
+          >
+            {Array.from({ length: pageSize }, (_, index) => (
+              <ProductCardSkeleton key={index} />
+            ))}
+          </div>
         </section>
       ) : (
         <section className="mb-16 px-2.5 sm:px-3.5 lg:px-10">

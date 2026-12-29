@@ -17,8 +17,8 @@ export default function CatalogAccessPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    // Staff who already unlocked with a PIN stay staff when opening a customer
-    // share link, so the 2-hour share token never replaces their grant.
+    // Keep an existing PIN grant when opening a customer share link so the
+    // 2-hour share token never replaces it.
     if (hasValidGrantSession()) {
       navigate(searchParams.get("p") || "/", { replace: true });
       return;

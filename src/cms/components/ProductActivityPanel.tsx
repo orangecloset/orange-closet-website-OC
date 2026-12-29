@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, History, Loader2, Search } from "lucide-react";
 import type { ProductActivity, ProductActivityChange } from "../lib/api";
 import { useProductActivitiesPaged } from "../lib/queries";
 import { toDateRange } from "../lib/date-range";
+import {
+  descriptionSections,
+  formatDescriptionSections,
+  htmlToPlainText,
+  type DescriptionSection,
+} from "../lib/activity-format";
 import { DateRangeFilter } from "./DateRangeFilter";
 import { Button, Input, MobileList, Modal, Select } from "./ui";
 
@@ -66,6 +72,8 @@ function formatColorSnapshot(record: Record<string, unknown>): string {
 
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
+  const sections = descriptionSections(value);
+  if (sections && sections.length > 0) return formatDescriptionSections(sections);
   if (Array.isArray(value)) {
     if (value.length > 0 && value.every(looksLikeColorSnapshot)) {
       return value.map(formatColorSnapshot).join("; ");
@@ -119,6 +127,83 @@ function ImageChangeValue({ change }: { change: ProductActivityChange }) {
     <div className="mt-1 flex flex-col gap-2">
       {removed.length > 0 && list(removed, "Removed")}
       {added.length > 0 && list(added, "Added")}
+    </div>
+  );
+}
+
+function DescriptionSectionList({
+  label,
+  tone,
+  sections,
+}: {
+  label: string;
+  tone: "removed" | "added";
+  sections: DescriptionSection[];
+}) {
+  return (
+    <div
+      className={`border-l-2 pl-2.5 ${
+        tone === "removed"
+          ? "border-[var(--tag-red-border)]"
+          : "border-[var(--tag-green-border)]"
+      }`}
+    >
+      <span
+        className={`mb-1 block text-[11px] font-medium uppercase tracking-wide ${
+          tone === "removed"
+            ? "text-[var(--tag-red-text)]"
+            : "text-[var(--tag-green-text)]"
+        }`}
+      >
+        {label}
+      </span>
+      <div className="flex flex-col gap-2">
+        {sections.map((section, index) => {
+          const body = htmlToPlainText(section.body);
+          return (
+            <div key={`${section.title}-${index}`} className="min-w-0">
+              <p className="text-xs font-medium text-[var(--fg-base)]">
+                {section.title || `Section ${index + 1}`}
+              </p>
+              {body ? (
+                <p className="mt-0.5 max-h-48 overflow-y-auto whitespace-pre-line break-words text-xs leading-5 text-[var(--fg-muted)]">
+                  {body}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-xs text-[var(--fg-muted)]">(No text)</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DescriptionChangeValue({ change }: { change: ProductActivityChange }) {
+  const oldSections = descriptionSections(change.oldValue) ?? [];
+  const newSections = descriptionSections(change.newValue) ?? [];
+  if (oldSections.length === 0 && newSections.length === 0) {
+    return (
+      <span className="mt-1 block text-xs text-[var(--fg-muted)]">—</span>
+    );
+  }
+  return (
+    <div className="mt-1.5 flex flex-col gap-2.5">
+      {oldSections.length > 0 && (
+        <DescriptionSectionList
+          label={newSections.length > 0 ? "Before" : "Removed"}
+          tone="removed"
+          sections={oldSections}
+        />
+      )}
+      {newSections.length > 0 && (
+        <DescriptionSectionList
+          label={oldSections.length > 0 ? "After" : "Added"}
+          tone="added"
+          sections={newSections}
+        />
+      )}
     </div>
   );
 }
@@ -290,7 +375,7 @@ export function ProductActivityPanel({
                 setActor(event.target.value);
                 setPage(1);
               }}
-              placeholder="Filter by admin..."
+              placeholder="Filter by..."
             />
           </div>
           <div className="w-full shrink-0 lg:w-44">
@@ -354,6 +439,7 @@ export function ProductActivityPanel({
             ) : activities.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">
+                  <History className="mx-auto mb-2 h-6 w-6" />
                   No product activity recorded yet.
                 </td>
               </tr>
@@ -413,6 +499,7 @@ export function ProductActivityPanel({
         )}
         {!query.isPending && !query.isError && activities.length === 0 && (
           <div className="px-4 py-12 text-center text-sm text-[var(--fg-muted)]">
+            <History className="mx-auto mb-2 h-6 w-6" />
             No product activity recorded yet.
           </div>
         )}
@@ -494,6 +581,8 @@ export function ProductActivityPanel({
                   </span>
                   {change.field === "images" || change.kind.startsWith("image_") ? (
                     <ImageChangeValue change={change} />
+                  ) : change.field === "sections" ? (
+                    <DescriptionChangeValue change={change} />
                   ) : (
                     <span className="mt-1 block break-words text-xs text-[var(--fg-muted)]">
                       {formatValue(change.oldValue)} → {formatValue(change.newValue)}

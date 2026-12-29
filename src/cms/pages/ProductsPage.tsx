@@ -7,9 +7,10 @@ import { apiErrorMessage } from "../lib/api";
 import { invalidateProducts, usePagedProducts, useProductSuggestions } from "../lib/queries";
 import { usePersistentState } from "../lib/persistedState";
 import { isNewProduct, UNCATEGORIZED_CATEGORY, type CmsProduct, type ProductStatus } from "../../data/store-types";
-import { ActionMenu, Badge, Button, Checkbox, ConfirmDialog, Container, Header, Input, Label, MobileList, Select, Tabs } from "../components/ui";
+import { ActionMenu, Badge, Button, Checkbox, ConfirmDialog, Container, Header, Input, Label, MobileList, Modal, Select, Tabs } from "../components/ui";
 import { StockAdjustModal } from "../components/StockAdjustModal";
 import { formatDate } from "../lib/utils";
+import { getCmsSession, isAdminOrAbove } from "../store/auth";
 
 const PAGE_SIZE = 30;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -108,6 +109,8 @@ export default function ProductsPage() {
   const { types, settings, deleteProduct, restoreProduct, bulkDeleteProducts, bulkRestoreProducts, bulkUpdateStatus } = useCms();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const canEditProducts = isAdminOrAbove(getCmsSession()?.role);
+  const [viewTarget, setViewTarget] = useState<CmsProduct | null>(null);
 
   const [page, setPage] = usePersistentState("products:page", 1);
   const [query, setQuery] = useState("");
@@ -250,7 +253,7 @@ export default function ProductsPage() {
     setStocksTarget(product);
   };
 
-  const isDeletedView = statusFilter === "deleted";
+  const isDeletedView = canEditProducts && statusFilter === "deleted";
 
   const handleBulkAction = async () => {
     if (!bulkAction) return;
@@ -292,12 +295,14 @@ export default function ProductsPage() {
         title="Products"
         subtitle={loading ? "Loading products…" : `${totalItems} product(s)`}
         actions={
-          <Link to="/cms-admin/products/new" className="w-full sm:w-auto">
-            <Button variant="primary" size="header" className="w-full sm:w-36">
-              <Plus className="h-4 w-4 shrink-0" />
-              Add Product
-            </Button>
-          </Link>
+          canEditProducts ? (
+            <Link to="/cms-admin/products/new" className="w-full sm:w-auto">
+              <Button variant="primary" size="header" className="w-full sm:w-36">
+                <Plus className="h-4 w-4 shrink-0" />
+                Add Product
+              </Button>
+            </Link>
+          ) : undefined
         }
       />
 
@@ -306,7 +311,11 @@ export default function ProductsPage() {
           <div className="flex flex-col gap-3 px-4 pt-2 pb-4 sm:px-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1 overflow-x-auto sm:overflow-visible">
-                <Tabs items={STATUS_FILTERS} active={statusFilter} onChange={(key) => { setStatusFilter(key); setBulkAction(null); clearSelection(); setPage(1); }} />
+                <Tabs
+                  items={canEditProducts ? STATUS_FILTERS : STATUS_FILTERS.filter((f) => f.key !== "deleted")}
+                  active={canEditProducts ? statusFilter : statusFilter === "deleted" ? "all" : statusFilter}
+                  onChange={(key) => { setStatusFilter(key); setBulkAction(null); clearSelection(); setPage(1); }}
+                />
               </div>
               <Button
                 variant="secondary"
@@ -348,7 +357,7 @@ export default function ProductsPage() {
                           key={p.id}
                           className="flex items-center border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]"
                         >
-                          {!isDeletedView && (
+                          {canEditProducts && !isDeletedView && (
                             <Checkbox
                               checked={selectedIds.has(p.id)}
                               onChange={() => toggleSelect(p)}
@@ -360,7 +369,11 @@ export default function ProductsPage() {
                             type="button"
                             onClick={() => {
                               setQuery("");
-                              navigate(`/cms-admin/products/${p.id}/edit`);
+                              if (canEditProducts) {
+                                navigate(`/cms-admin/products/${p.id}/edit`);
+                              } else {
+                                setViewTarget(p);
+                              }
                             }}
                             className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
                           >
@@ -484,7 +497,7 @@ export default function ProductsPage() {
           </div>
         )}
 
-        {selectedIds.size > 0 && (
+        {canEditProducts && selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 sm:px-6">
             <span className="text-sm text-[var(--fg-muted)]">{selectedIds.size} selected</span>
             <Select value={bulkAction ?? ""} onChange={(e) => setBulkAction(e.target.value || null)} className="w-36">
@@ -513,14 +526,18 @@ export default function ProductsPage() {
           <table className="w-full min-w-[860px] text-left">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
-                <th className="w-10 px-3 py-2.5"><Checkbox checked={allPageSelected} onChange={toggleSelectAll} disabled={pageItems.length === 0} /></th>
+                {canEditProducts && (
+                  <th className="w-10 px-3 py-2.5"><Checkbox checked={allPageSelected} onChange={toggleSelectAll} disabled={pageItems.length === 0} /></th>
+                )}
                 <th className="px-3 py-2.5 font-medium">Product</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Type</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Price</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Availability</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Stocks</th>
                 <th className="w-28 px-3 py-2.5 font-medium">{isDeletedView ? "Deleted" : "Updated"}</th>
-                <th className="w-16 px-3 py-2.5 text-right font-medium">Actions</th>
+                {canEditProducts && (
+                  <th className="w-16 px-3 py-2.5 text-right font-medium">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -552,15 +569,26 @@ export default function ProductsPage() {
                 };
                 return (
                   <tr key={p.id} className={`border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)] ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}>
-                    <td className="w-10 px-3 py-3"><Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} /></td>
+                    {canEditProducts && (
+                      <td className="w-10 px-3 py-3"><Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} /></td>
+                    )}
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-3">
                         <img src={p.colors[0]?.images[0]} alt="" className="h-10 w-10 shrink-0 rounded object-cover bg-[var(--bg-subtle)]" />
                         <div className="min-w-0 flex-1">
                           {isDeletedView ? (
                             <span className="block truncate text-sm text-[var(--fg-base)]" title={p.name}>{p.name}</span>
-                          ) : (
+                          ) : canEditProducts ? (
                             <Link to={`/cms-admin/products/${p.id}/edit`} className="block truncate text-sm text-[var(--fg-base)] hover:underline" title={p.name}>{p.name}</Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setViewTarget(p)}
+                              className="block w-full truncate text-left text-sm text-[var(--fg-base)] hover:underline"
+                              title={p.name}
+                            >
+                              {p.name}
+                            </button>
                           )}
                           <p className="truncate text-xs text-[var(--fg-muted)]" title={p.brand ?? "Store"}>{p.brand ?? "Store"}</p>
                         </div>
@@ -581,7 +609,7 @@ export default function ProductsPage() {
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      {isDeletedView ? (
+                      {isDeletedView || !canEditProducts ? (
                         <span className="text-[13px] text-[var(--fg-muted)]">{totalStock(p)}</span>
                       ) : (
                         <button
@@ -598,20 +626,22 @@ export default function ProductsPage() {
                     <td className="whitespace-nowrap px-3 py-3 text-[13px] text-[var(--fg-muted)]">
                       {formatDate(isDeletedView && p.deletedAt ? p.deletedAt : p.updatedAt)}
                     </td>
-                    <td className="px-3 py-3 text-right">
-                      {isDeletedView ? (
-                        <Button variant="secondary" size="small" onClick={handleRestore}>
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Restore
-                        </Button>
-                      ) : (
-                        <ActionMenu items={[
-                          { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
-                          { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
-                          { label: "Delete", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => setDeleteTarget(p.id) },
-                        ]} />
-                      )}
-                    </td>
+                    {canEditProducts && (
+                      <td className="px-3 py-3 text-right">
+                        {isDeletedView ? (
+                          <Button variant="secondary" size="small" onClick={handleRestore}>
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Restore
+                          </Button>
+                        ) : (
+                          <ActionMenu items={[
+                            { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
+                            { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
+                            { label: "Delete", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => setDeleteTarget(p.id) },
+                          ]} />
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -628,7 +658,7 @@ export default function ProductsPage() {
           {!loading && pageItems.length === 0 && (
             <EmptyProducts filtered={hasActiveFilters} isDeletedView={isDeletedView} onClear={clearAllFilters} />
           )}
-          {!loading && pageItems.length > 0 && (
+          {canEditProducts && !loading && pageItems.length > 0 && (
             <div className="flex items-center justify-between px-4 py-2.5">
               <Checkbox checked={allPageSelected} onChange={toggleSelectAll} label="Select all" />
               <span className="text-xs text-[var(--fg-muted)]">{pageItems.length} on this page</span>
@@ -653,7 +683,9 @@ export default function ProductsPage() {
                 className={`flex flex-col gap-2.5 p-4 transition-colors ${selectedIds.has(p.id) ? "bg-[var(--bg-subtle)]" : ""}`}
               >
                 <div className="flex items-start gap-3">
-                  <Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} className="mt-0.5" />
+                  {canEditProducts && (
+                    <Checkbox checked={selectedIds.has(p.id)} onChange={() => toggleSelect(p)} className="mt-0.5" />
+                  )}
                   {thumb ? (
                     <img src={thumb} alt="" className="h-14 w-14 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]" />
                   ) : (
@@ -666,10 +698,18 @@ export default function ProductsPage() {
                       <span className="block truncate text-sm font-medium text-[var(--fg-base)]">
                         {p.name}
                       </span>
-                    ) : (
+                    ) : canEditProducts ? (
                       <Link to={`/cms-admin/products/${p.id}/edit`} className="block truncate text-sm font-medium text-[var(--fg-base)]">
                         {p.name}
                       </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setViewTarget(p)}
+                        className="block w-full truncate text-left text-sm font-medium text-[var(--fg-base)]"
+                      >
+                        {p.name}
+                      </button>
                     )}
                     <p className="truncate text-xs text-[var(--fg-muted)]">
                       {p.brand ?? "Store"} · {typeLabel(p.type)}
@@ -686,7 +726,7 @@ export default function ProductsPage() {
                       )}
                     </div>
                   </div>
-                  {!isDeletedView && (
+                  {canEditProducts && !isDeletedView && (
                     <ActionMenu items={[
                       { label: "Edit", icon: <Pencil className="h-4 w-4" />, to: `/cms-admin/products/${p.id}/edit` },
                       { label: "Adjust Stock", icon: <SwatchBook className="h-4 w-4" />, onClick: () => openStocks(p) },
@@ -700,7 +740,7 @@ export default function ProductsPage() {
                       <RotateCcw className="h-3.5 w-3.5" />
                       Restore
                     </Button>
-                  ) : (
+                  ) : canEditProducts ? (
                     <button
                       type="button"
                       onClick={() => openStocks(p)}
@@ -709,6 +749,10 @@ export default function ProductsPage() {
                       <SwatchBook className="h-4 w-4 shrink-0" />
                       {totalStock(p)} in stock
                     </button>
+                  ) : (
+                    <span className="text-xs text-[var(--fg-muted)]">
+                      {totalStock(p)} in stock
+                    </span>
                   )}
                   <span className="text-xs text-[var(--fg-muted)]">
                     {isDeletedView && p.deletedAt
@@ -752,6 +796,71 @@ export default function ProductsPage() {
         </div>
       </Container>
 
+      <Modal
+        open={viewTarget !== null}
+        onClose={() => setViewTarget(null)}
+        title={viewTarget?.name ?? "Product Details"}
+        description={
+          viewTarget
+            ? `${viewTarget.brand ?? "Store"} · ${typeLabel(viewTarget.type)}${viewTarget.categoryLabel ? ` / ${viewTarget.categoryLabel}` : ""}`
+            : undefined
+        }
+        footer={
+          <Button variant="secondary" size="small" type="button" onClick={() => setViewTarget(null)}>
+            Close
+          </Button>
+        }
+      >
+        {viewTarget && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-3">
+              {viewTarget.colors[0]?.images[0] ? (
+                <img
+                  src={viewTarget.colors[0].images[0]}
+                  alt=""
+                  className="h-16 w-16 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
+                />
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
+                  <ShoppingBag className="h-6 w-6 text-[var(--fg-disabled)]" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-medium text-[var(--fg-base)]">{viewTarget.price}</span>
+                  {viewTarget.compareAtPrice && (
+                    <span className="text-xs text-[var(--fg-muted)] line-through">
+                      {viewTarget.compareAtPrice}
+                    </span>
+                  )}
+                  {statusBadge(viewTarget, isNewProduct(viewTarget, settings.newArrivalDays))}
+                </div>
+                {viewTarget.itemCode && (
+                  <p className="mt-1 text-xs text-[var(--fg-muted)]">Code: {viewTarget.itemCode}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium text-[var(--fg-muted)]">Variants & Stock</p>
+              <div className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
+                {viewTarget.colors.map((c) => (
+                  <div key={c.name} className="flex flex-col gap-1 px-3 py-2 text-xs">
+                    <span className="font-medium text-[var(--fg-base)]">{c.name}</span>
+                    <div className="flex flex-wrap gap-2 text-[var(--fg-muted)]">
+                      {(c.sizes ?? []).map((s) => (
+                        <span key={s.size}>
+                          {s.size}: <b className="font-medium text-[var(--fg-base)]">{s.stock}</b>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <ConfirmDialog
         open={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
@@ -782,6 +891,71 @@ export default function ProductsPage() {
         onClose={() => setStocksTarget(null)}
         onSaved={() => reload()}
       />
+
+      <Modal
+        open={viewTarget !== null}
+        onClose={() => setViewTarget(null)}
+        title={viewTarget?.name ?? "Product Details"}
+        description={
+          viewTarget
+            ? `${viewTarget.brand ?? "Store"} · ${typeLabel(viewTarget.type)}${viewTarget.categoryLabel ? ` / ${viewTarget.categoryLabel}` : ""}`
+            : undefined
+        }
+        footer={
+          <Button variant="secondary" size="small" type="button" onClick={() => setViewTarget(null)}>
+            Close
+          </Button>
+        }
+      >
+        {viewTarget && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-3">
+              {viewTarget.colors[0]?.images[0] ? (
+                <img
+                  src={viewTarget.colors[0].images[0]}
+                  alt=""
+                  className="h-16 w-16 shrink-0 rounded-md object-cover bg-[var(--bg-subtle)]"
+                />
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-[var(--bg-subtle)]">
+                  <ShoppingBag className="h-6 w-6 text-[var(--fg-disabled)]" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-medium text-[var(--fg-base)]">{viewTarget.price}</span>
+                  {viewTarget.compareAtPrice && (
+                    <span className="text-xs text-[var(--fg-muted)] line-through">
+                      {viewTarget.compareAtPrice}
+                    </span>
+                  )}
+                  {statusBadge(viewTarget, isNewProduct(viewTarget, settings.newArrivalDays))}
+                </div>
+                {viewTarget.itemCode && (
+                  <p className="mt-1 text-xs text-[var(--fg-muted)]">Code: {viewTarget.itemCode}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium text-[var(--fg-muted)]">Variants & Stock</p>
+              <div className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
+                {viewTarget.colors.map((c) => (
+                  <div key={c.name} className="flex flex-col gap-1 px-3 py-2 text-xs">
+                    <span className="font-medium text-[var(--fg-base)]">{c.name}</span>
+                    <div className="flex flex-wrap gap-2 text-[var(--fg-muted)]">
+                      {(c.sizes ?? []).map((s) => (
+                        <span key={s.size}>
+                          {s.size}: <b className="font-medium text-[var(--fg-base)]">{s.stock}</b>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <ConfirmDialog
         open={confirmBulkDelete}

@@ -8,8 +8,21 @@ export { neonAuthEnabled, authClient };
 export type CmsSession = {
   appToken: string;
   role: string;
+  blocked?: boolean;
   user: { id: string; email: string; name: string; role: string };
 };
+
+export function isStaffRole(role?: string | null): boolean {
+  return role === "staff";
+}
+
+export function isAdminOrAbove(role?: string | null): boolean {
+  return role === "super_admin" || role === "admin";
+}
+
+export function isSuperAdminRole(role?: string | null): boolean {
+  return role === "super_admin";
+}
 
 export async function loginWithNeon(): Promise<CmsSession | "pending"> {
   const sessionRes = await fetch(`${neonAuthBaseUrl}/get-session`, {
@@ -44,8 +57,8 @@ export async function loginWithNeon(): Promise<CmsSession | "pending"> {
     throw new Error(`Sign-in failed. Please try again. (AUTH_${res.status})`);
   }
   const data = (await res.json()) as CmsSession;
+  if (data.role === "pending" || data.blocked) return "pending";
   if (!data.appToken) throw new Error("Session exchange returned no app token.");
-  if (data.role === "pending") return "pending";
 
   sessionStorage.setItem(AUTH_KEY, JSON.stringify({ mode: "neon", value: data.appToken, session: data }));
   return data;

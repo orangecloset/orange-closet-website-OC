@@ -87,6 +87,11 @@ const RECEIPT_STYLES = `
   .header-text { display: flex; flex-direction: column; align-items: flex-start; }
   .store-name { font-size: 20px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
   .receipt-title { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; margin-top: 4px; color: #444; }
+  .status-banner { margin-top: 12px; padding: 8px 12px; border: 1px solid; text-align: center; font-size: 12px; line-height: 1.5; }
+  .status-banner.voided { color: #9f1239; border-color: #fecdd3; }
+  .status-banner.returned { color: #1e40af; border-color: #bfdbfe; }
+  .status-banner-title { font-weight: 700; }
+  .status-banner-reason { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
   .product { display: flex; gap: 14px; padding: 16px 0; border-bottom: 1px solid #ddd; }
   .product img { width: 140px; height: 175px; object-fit: cover; border-radius: 4px; flex-shrink: 0; background: #f3f3f3; }
   .product-info { flex: 1; min-width: 0; }
@@ -144,6 +149,27 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
   const priceCell = hasPrice ? formatMoney(unit) : "--";
   const totalCell = hasPrice ? formatMoney(total) : "--";
   const image = flexibleImageUrl(sale.productImage);
+  const isVoided = sale.status === "voided";
+  const isReturned = sale.status === "returned";
+  const isInactive = isVoided || isReturned;
+  const reason = sale.returnReason ?? "";
+  const statusBanner = isInactive
+    ? `
+    <div class="status-banner ${isVoided ? "voided" : "returned"}">
+      <div class="status-banner-title">${isVoided ? "VOIDED" : "RETURNED"} • ${esc(formatDate(sale.returnedAt ?? undefined))}</div>
+      ${reason.trim() ? `<div class="status-banner-reason">Reason: ${esc(reason)}</div>` : ""}
+    </div>`
+    : "";
+  const signatureLabels = isVoided
+    ? ["Customer Signature", "Voided by (Admin)"]
+    : isReturned
+      ? ["Returned by (Customer)", "Received by (Admin)"]
+      : ["Customer Signature", "Received by (Admin)"];
+  const footer = isVoided
+    ? "This receipt is void and not valid."
+    : isReturned
+      ? "Item returned. Not valid as proof of ownership."
+      : "Thank you for your purchase!";
 
   const sections = (productContent?.sections ?? []).filter(
     (s) => s.title.trim() && !isEmptyHtml(s.body)
@@ -183,6 +209,8 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
         <div class="receipt-title">Sales Receipt • ${esc(sale.receiptNo || "—")}</div>
       </div>
     </div>
+
+    ${statusBanner}
 
     <div class="product">
       ${image ? `<img src="${esc(image)}" alt="" onerror="this.style.display='none'" />` : ""}
@@ -227,16 +255,16 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
     <div class="signatures">
       <div class="sig">
         <div class="sig-line"></div>
-        <div class="sig-label">Customer Signature</div>
+        <div class="sig-label">${signatureLabels[0]}</div>
       </div>
       <div class="sig">
         <div class="sig-line"></div>
-        <div class="sig-label">Received by (Admin/Staff)</div>
+        <div class="sig-label">${signatureLabels[1]}</div>
       </div>
     </div>
 
     <div class="footer">
-      Thank you for your purchase!
+      ${footer}
     </div>
   </div>
 </div>

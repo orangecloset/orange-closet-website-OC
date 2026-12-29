@@ -7,9 +7,10 @@ type ProductCardImageProps = {
   alt: string;
   className?: string;
   hoverIndex?: number;
+  disabled?: boolean;
 };
 
-export default function ProductCardImage({ images, alt, className, hoverIndex }: ProductCardImageProps) {
+export default function ProductCardImage({ images, alt, className, hoverIndex, disabled = false }: ProductCardImageProps) {
   const [failed, setFailed] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
@@ -38,15 +39,26 @@ export default function ProductCardImage({ images, alt, className, hoverIndex }:
     setHovered(false);
   }, [images]);
 
+  useEffect(() => {
+    if (disabled) {
+      setIndex(0);
+      setSlide(null);
+      hoverSwapUsedRef.current = false;
+    }
+  }, [disabled]);
+
+  const activeIndex = disabled ? 0 : index;
+
   const hasHoverSwap =
+    !disabled &&
     isFinePointer &&
-    index === 0 &&
+    activeIndex === 0 &&
     hoverIndex !== undefined &&
     hoverIndex !== 0 &&
     hoverIndex < validImages.length &&
     !hoverSwapUsedRef.current;
 
-  const currentSrc = validImages[Math.min(index, validImages.length - 1)];
+  const currentSrc = validImages[Math.min(activeIndex, validImages.length - 1)];
   const hoverSrc = hasHoverSwap ? validImages[hoverIndex as number] : undefined;
 
   if (!currentSrc) {
@@ -57,7 +69,7 @@ export default function ProductCardImage({ images, alt, className, hoverIndex }:
     );
   }
 
-  const hasNav = validImages.length > 1;
+  const hasNav = !disabled && validImages.length > 1;
 
   const clearSlide = () => {
     if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
@@ -72,7 +84,8 @@ export default function ProductCardImage({ images, alt, className, hoverIndex }:
   };
 
   const goTo = (direction: number) => {
-    let nextIndex = (index + direction + validImages.length) % validImages.length;
+    if (disabled) return;
+    let nextIndex = (activeIndex + direction + validImages.length) % validImages.length;
 
     if (hasHoverSwap && hovered && direction > 0 && !hoverSwapUsedRef.current) {
       hoverSwapUsedRef.current = true;
@@ -80,7 +93,7 @@ export default function ProductCardImage({ images, alt, className, hoverIndex }:
       if (nextIndex >= validImages.length) nextIndex = 0;
     }
 
-    if (nextIndex === index) return;
+    if (nextIndex === activeIndex) return;
 
     slideKeyRef.current += 1;
     setSlide({ src: currentSrc, dir: direction, key: slideKeyRef.current });
@@ -112,13 +125,13 @@ export default function ProductCardImage({ images, alt, className, hoverIndex }:
             decoding="async"
             crossOrigin="anonymous"
             draggable={false}
-            src={validImages[Math.min(index, validImages.length - 1)]}
+            src={validImages[Math.min(activeIndex, validImages.length - 1)]}
             alt={alt}
             className={`absolute inset-0 w-full h-full object-cover animate-in ${
               slide.dir === 1 ? "slide-in-from-right-full" : "slide-in-from-left-full"
             } fade-in-40 ${slideClasses}`}
             onError={() => {
-              const s = validImages[Math.min(index, validImages.length - 1)];
+              const s = validImages[Math.min(activeIndex, validImages.length - 1)];
               setFailed((prev) => (prev.includes(s) ? prev : [...prev, s]));
             }}
           />

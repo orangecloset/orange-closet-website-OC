@@ -125,14 +125,14 @@ app.post("/session", async (c) => {
       .values({
         id: user.id,
         email: user.email.toLowerCase(),
-        name: user.name ?? user.email.split("@")[0] ?? "Staff",
+        name: user.name ?? user.email.split("@")[0] ?? "Admin",
         role: isFirstUser ? "super_admin" : "pending",
       })
       .onConflictDoUpdate({
         target: schema.users.id,
         set: {
           email: user.email.toLowerCase(),
-          name: user.name ?? user.email.split("@")[0] ?? "Staff",
+          name: user.name ?? user.email.split("@")[0] ?? "Admin",
         },
       });
 
@@ -141,20 +141,59 @@ app.post("/session", async (c) => {
       .from(schema.users)
       .where(eq(schema.users.id, user.id));
 
+    if (!row || row.role === "pending" || row.blocked) {
+      return c.json({
+        appToken: "",
+        role: "pending",
+        blocked: true,
+        user: {
+          id: row?.id ?? user.id,
+          email: row?.email ?? user.email.toLowerCase(),
+          name: row?.name ?? user.name ?? "",
+          role: row?.role ?? "pending",
+        },
+      });
+    }
+
     const secret = c.env.CMS_API_SECRET;
     if (!secret) return c.json({ error: "CMS_API_SECRET is not configured" }, 500);
 
     const expiresAt = Date.now() + 12 * 60 * 60 * 1000;
-    const payload = `${row!.id}.${authSessionId}.${expiresAt}`;
+    const payload = `${row.id}.${authSessionId}.${expiresAt}`;
     const signature = hmacSha256Hex(secret, payload);
 
     return c.json({
       appToken: `${payload}.${signature}`,
-      role: row!.role,
-      user: { id: row!.id, email: row!.email, name: row!.name, role: row!.role },
+      role: row.role,
+      user: { id: row.id, email: row.email, name: row.name, role: row.role },
     });
   } catch (err) {
     console.error("[api/account/session]", err);
+    return c.json({ error: "Internal server error" }, 500);
+  }
+});
+
+app.get("/me", async (c) => {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+
+  try {
+    const [row] = await getDb(c.env)
+      .select({
+        id: schema.users.id,
+        email: schema.users.email,
+        name: schema.users.name,
+        role: schema.users.role,
+        blocked: schema.users.blocked,
+        createdAt: schema.users.createdAt,
+      })
+      .from(schema.users)
+      .where(eq(schema.users.id, authUser.id));
+
+    if (!row) return c.json({ error: "Account not found" }, 404);
+    return c.json({ ...row, createdAt: row.createdAt.toISOString() });
+  } catch (err) {
+    console.error("[api/account/me]", err);
     return c.json({ error: "Internal server error" }, 500);
   }
 });

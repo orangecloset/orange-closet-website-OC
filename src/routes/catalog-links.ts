@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "../lib/db.js";
-import { isAuthorized } from "../lib/auth.js";
+import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
 import {
   decryptPin,
   encryptPin,
@@ -25,8 +25,12 @@ const SHARE_TTL_MS = 2 * 60 * 60 * 1000;
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
   const db = getDb(c.env);
   const rows = await db
@@ -49,8 +53,12 @@ app.get("/", async (c) => {
 });
 
 app.post("/", async (c) => {
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
   const body = await c.req.json<{
     uid?: string;
@@ -187,8 +195,12 @@ app.get("/verify", async (c) => {
 
 app.patch("/:uid", async (c) => {
   const uid = c.req.param("uid");
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const body = await c.req.json<{ active?: boolean }>();
@@ -205,8 +217,12 @@ app.patch("/:uid", async (c) => {
 
 app.delete("/:uid", async (c) => {
   const uid = c.req.param("uid");
-  if (!(await isAuthorized(c.env, c.req.header("authorization")))) {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
+  }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const deleted = await getDb(c.env)

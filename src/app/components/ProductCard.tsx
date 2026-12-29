@@ -25,13 +25,14 @@ function CardMedia({ product, variant, color }: { product: Product; variant: Pro
       alt={`${product.name} - ${color.name}`}
       className="w-full h-full object-cover"
       hoverIndex={hasSecondImage ? 1 : undefined}
+      disabled={soldOut}
     />
   );
 
   if (variant === "compact") {
     return (
       <div className="relative aspect-[3/4] bg-gray-100 overflow-hidden">
-        {image}
+        <div className={`w-full h-full${soldOut ? " opacity-50" : ""}`}>{image}</div>
         {soldOut ? (
           <span className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
             <span className="bg-red-800/90 text-white text-[8px] uppercase tracking-widest font-semibold px-2 py-[3px] whitespace-nowrap border border-red-800/90 leading-none">
@@ -53,7 +54,7 @@ function CardMedia({ product, variant, color }: { product: Product; variant: Pro
 
   return (
     <div className="relative aspect-[3/4] bg-gray-100 overflow-hidden">
-      <div className="w-full h-full">{image}</div>
+      <div className={`w-full h-full${soldOut ? " opacity-50" : ""}`}>{image}</div>
       {soldOut ? (
         <span className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
           <span className="bg-red-800/90 text-white text-[8px] sm:text-[10px] uppercase tracking-widest font-semibold px-2 py-[3px] whitespace-nowrap border border-red-800/90 leading-none">
@@ -84,9 +85,12 @@ function CardBody({
   color: ProductColor;
   onSelectColor: (colorName: string) => void;
 }) {
+  const soldOut = product.inStock === false;
+  const dimClass = soldOut ? "opacity-50" : "";
+
   if (variant === "home") {
     return (
-      <div className="mt-2 text-center text-xs sm:text-sm leading-snug pl-3 pr-1">
+      <div className={`mt-2 text-center text-xs sm:text-sm leading-snug pl-3 pr-1 ${dimClass}`}>
         <p className="text-gray-800 line-clamp-2">
           {product.name} <span className="text-gray-500 capitalize">{color.name}</span>
         </p>
@@ -166,7 +170,7 @@ function CardBody({
   );
 
   return (
-    <div className="mt-2 mb-2 text-center text-xs sm:text-sm leading-snug pl-3 pr-1">
+    <div className={`mt-2 mb-2 text-center text-xs sm:text-sm leading-snug pl-3 pr-1 ${dimClass}`}>
       {cardText}
       <div className="flex items-center justify-center gap-1.5 mt-1">
         <span className="text-gray-900 font-medium text-xs sm:text-sm">{product.price}</span>
@@ -186,12 +190,27 @@ export default function ProductCard({ product, variant = "full", preferColor }: 
   }, [preferColor, product.id]);
 
   const color = displayColor(product, selectedColor ?? preferColor);
-  const productTo = selectedColor
-    ? `/products/${product.id}?color=${encodeURIComponent(selectedColor)}`
+  const navigationColor = selectedColor ?? preferColor;
+  const productTo = navigationColor
+    ? `/products/${product.id}?color=${encodeURIComponent(navigationColor)}`
     : `/products/${product.id}`;
 
   return (
-    <Link to={productTo} className="block group">
+    <Link
+      to={productTo}
+      state={{
+        productPreviewImages: color.images.slice(0, 2),
+        productPreview: {
+          id: product.id,
+          name: product.name,
+          color: color.name,
+          type: product.type,
+          category: product.category,
+          categoryLabel: product.categoryLabel,
+        },
+      }}
+      className="block group"
+    >
       <CardMedia product={product} variant={variant} color={color} />
       <CardBody product={product} variant={variant} color={color} onSelectColor={setSelectedColor} />
     </Link>

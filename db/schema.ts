@@ -57,6 +57,7 @@ export const sales = pgTable(
     price: text("price").notNull(),
     soldAt: timestamp("sold_at", { withTimezone: true }),
     soldBy: text("sold_by"),
+    soldByUserId: text("sold_by_user_id"),
     paymentMethod: text("payment_method"),
     customerName: text("customer_name"),
     customerPhone: text("customer_phone"),
@@ -162,7 +163,8 @@ export const users = pgTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
-  role: text("role").notNull().default("staff"),
+  role: text("role").notNull().default("admin"),
+  blocked: boolean("blocked").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
