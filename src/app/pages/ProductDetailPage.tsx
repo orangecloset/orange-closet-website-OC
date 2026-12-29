@@ -162,11 +162,13 @@ function DetailSkeleton({
   isCustomer,
   showShareButton,
   preview,
+  thumbnailCount = 5,
 }: {
   images?: string[];
   isCustomer: boolean;
   showShareButton: boolean;
   preview?: ProductDetailPreview & { typeLabel: string; typeRoute: string };
+  thumbnailCount?: number;
 }) {
   const bar = "skeleton-shimmer";
   return (
@@ -202,38 +204,45 @@ function DetailSkeleton({
             </div>
           )}
           <div className="flex flex-col gap-3 lg:flex-row">
-            <div className="order-2 flex shrink-0 gap-2 overflow-hidden lg:order-1 lg:w-20 lg:flex-col">
-              {Array.from({ length: Math.max(images.length, 5) }, (_, index) =>
-                images[index] ? (
+            <div className="flex lg:flex-col gap-2 order-2 lg:order-1 shrink-0 lg:w-20">
+              <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto no-scrollbar pb-1 lg:pb-0 lg:max-h-[min(70vh,640px)]">
+                {Array.from({ length: Math.max(thumbnailCount, images.length) }, (_, index) => {
+                  const frameClass = `relative block shrink-0 w-14 lg:w-20 aspect-square overflow-hidden border ${
+                    index === 0 ? "border-black" : "border-transparent"
+                  }`;
+                  return images[index] ? (
+                    <span key={images[index]} className={`${frameClass} bg-gray-100`}>
+                      <img
+                        src={images[index]}
+                        alt=""
+                        className="absolute inset-0 h-full w-full object-cover"
+                        crossOrigin="anonymous"
+                        loading="eager"
+                        decoding="async"
+                      />
+                    </span>
+                  ) : (
+                    <span key={index} className={`${frameClass} ${bar}`} />
+                  );
+                })}
+              </div>
+            </div>
+            <div className="order-1 lg:order-2 relative flex-1 bg-[#f5f5f5]">
+              <div className="relative aspect-square sm:aspect-[4/3] lg:aspect-[3/4] w-full overflow-hidden">
+                {images[0] ? (
                   <img
-                    key={images[index]}
-                    src={images[index]}
+                    src={images[0]}
                     alt=""
-                    className="aspect-square w-14 shrink-0 bg-gray-100 object-cover sm:w-16 lg:w-20"
+                    className="h-full w-full object-contain"
                     crossOrigin="anonymous"
                     loading="eager"
                     decoding="async"
                   />
                 ) : (
-                  <span
-                    key={index}
-                    className={`${bar} aspect-square w-14 shrink-0 sm:w-16 lg:w-20`}
-                  />
-                )
-              )}
+                  <div className={`h-full w-full ${bar}`} />
+                )}
+              </div>
             </div>
-            {images[0] ? (
-              <img
-                src={images[0]}
-                alt=""
-                className="order-1 aspect-square w-full bg-[#f5f5f5] object-contain sm:aspect-[4/3] lg:order-2 lg:aspect-[3/4] lg:flex-1"
-                crossOrigin="anonymous"
-                loading="eager"
-                decoding="async"
-              />
-            ) : (
-              <div className={`order-1 aspect-square w-full sm:aspect-[4/3] lg:order-2 lg:aspect-[3/4] lg:flex-1 ${bar}`} />
-            )}
           </div>
         </div>
         <div className="w-full min-w-0 lg:flex-1 lg:pt-[17px]">
@@ -1274,6 +1283,7 @@ export default function ProductDetailPage() {
           isCustomer={isCustomer}
           showShareButton={!isCustomer && settings.showShareButton}
           preview={previewDetails}
+          thumbnailCount={previewImages.length}
         />
       );
     }
@@ -1300,6 +1310,7 @@ export default function ProductDetailPage() {
         isCustomer={isCustomer}
         showShareButton={!isCustomer && settings.showShareButton}
         preview={previewDetails}
+        thumbnailCount={activeImages.length}
       />
     );
   }
