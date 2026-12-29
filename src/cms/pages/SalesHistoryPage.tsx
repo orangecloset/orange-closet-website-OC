@@ -7,7 +7,7 @@ import type { RecentSale } from "../../data/store-types";
 import { api, apiErrorMessage } from "../lib/api";
 import type { PagedSales } from "../lib/api";
 import { parsePrice, downloadReceiptPdf, openReceiptTab, openReceiptPdfTab, type ReceiptData } from "../lib/receipt";
-import { ActionMenu, Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal, Select } from "../components/ui";
+import { ActionMenu, Badge, Button, Checkbox, Container, Header, Input, Label, MobileList, Modal, Select, Textarea } from "../components/ui";
 import { ExportDialog, type ExportDialogOptions } from "../components/ExportDialog";
 import { exportSalesReport, fetchAllSales } from "../lib/export";
 import { invalidateInventory, invalidateProducts } from "../lib/queries";
@@ -560,10 +560,10 @@ export default function SalesHistoryPage() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="return-reason">Reason (optional)</Label>
-              <Input
+              <Textarea
                 id="return-reason"
                 value={returnReason}
-                maxLength={300}
+                maxLength={200}
                 disabled={returning}
                 onChange={(e) => setReturnReason(e.target.value)}
                 placeholder="e.g. Wrong size, customer changed mind"

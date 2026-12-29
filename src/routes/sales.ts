@@ -631,7 +631,7 @@ app.post("/:id/return", async (c) => {
     .json<{ reason?: unknown; restock?: unknown }>()
     .catch(() => null);
   const restock = body?.restock !== false;
-  const reason = optionalText(body?.reason, 300);
+  const reason = optionalText(body?.reason, 200);
 
   const db = getDb(c.env);
   const [sale] = await db
