@@ -1,4 +1,11 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
+
+const DOT_R = 3.25;
+
+type DotIconProps = SVGProps<SVGSVGElement> & {
+  hasDot?: boolean;
+  dotColor?: string;
+};
 
 function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGElement>) {
   return (
@@ -17,27 +24,59 @@ function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGEle
   );
 }
 
-type DotIconProps = SVGProps<SVGSVGElement> & {
-  hasDot?: boolean;
-  dotColor?: string;
-};
+function DotIconBase({
+  hasDot,
+  dotColor = "currentColor",
+  dotY,
+  children,
+  ...props
+}: DotIconProps & { dotY: number }) {
+  const id = useId();
+  const dotX = 16.25 + DOT_R;
 
-export function BagIcon({ hasDot, dotColor = "currentColor", ...props }: DotIconProps) {
   return (
-    <IconBase {...props}>
-      <path d={hasDot ? "M15 8.5H5.5l-1 11.75h15l-.72-8.5" : "M5.5 8.5h13l1 11.75h-15l1-11.75Z"} />
-      <path d="M9 8.5V6.75a3 3 0 0 1 6 0V8.5" />
-      {hasDot && <circle cx="18.75" cy="8" r="2.25" fill={dotColor} stroke="none" />}
+    <IconBase overflow="visible" {...props}>
+      {hasDot && (
+        <mask
+          id={id}
+          maskUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="28"
+          height="24"
+        >
+          <rect width="28" height="24" fill="white" stroke="none" />
+          <circle
+            cx={dotX}
+            cy={dotY}
+            r={DOT_R + 0.75}
+            fill="black"
+            stroke="none"
+          />
+        </mask>
+      )}
+      <g mask={hasDot ? `url(#${id})` : undefined}>{children}</g>
+      {hasDot && (
+        <circle cx={dotX} cy={dotY} r={DOT_R} fill={dotColor} stroke="none" />
+      )}
     </IconBase>
   );
 }
 
-export function MenuIcon({ hasDot, dotColor = "currentColor", ...props }: DotIconProps) {
+export function BagIcon(props: DotIconProps) {
   return (
-    <IconBase {...props}>
-      <path d={hasDot ? "M4.5 7h10.5M4.5 12h15M4.5 17h15" : "M4.5 7h15M4.5 12h15M4.5 17h15"} />
-      {hasDot && <circle cx="19" cy="7" r="2.25" fill={dotColor} stroke="none" />}
-    </IconBase>
+    <DotIconBase dotY={8} {...props}>
+      <path d="M5.5 8.5h13l1 11.75h-15l1-11.75Z" />
+      <path d="M9 8.5V6.75a3 3 0 0 1 6 0V8.5" />
+    </DotIconBase>
+  );
+}
+
+export function MenuIcon(props: DotIconProps) {
+  return (
+    <DotIconBase dotY={7} {...props}>
+      <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />
+    </DotIconBase>
   );
 }
 
