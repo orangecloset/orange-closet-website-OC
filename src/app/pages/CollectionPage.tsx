@@ -7,6 +7,7 @@ import { ProductCardSkeleton } from "../components/ProductCardSkeleton";
 import type { CatalogProductQuery } from "../context/CatalogContext";
 import { useCatalog } from "../context/CatalogContext";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { useViewport } from "../hooks/useViewport";
 
 import type { ProductCardVariant } from "../components/ProductCard";
 
@@ -17,8 +18,6 @@ type CollectionPageProps = {
   variant?: ProductCardVariant;
 };
 
-const PAGE_SIZE = 30;
-
 export default function CollectionPage({
   title,
   query,
@@ -27,7 +26,9 @@ export default function CollectionPage({
 }: CollectionPageProps) {
   usePageTitle(title);
   const navigate = useNavigate();
+  const viewport = useViewport();
   const { fetchProducts, fetchProductsByIds } = useCatalog();
+  const pageSize = viewport === "desktop" ? 32 : 30;
   const isCurated = productIds !== undefined;
   const idsKey = (productIds ?? []).join("\u0000");
   const sort = query?.sort;
@@ -35,7 +36,7 @@ export default function CollectionPage({
   const newWithinDays = query?.newWithinDays;
   const collectionKey = isCurated
     ? `ids:${idsKey}`
-    : `${sort ?? ""}:${onSale ?? ""}:${newWithinDays ?? ""}`;
+    : `${sort ?? ""}:${onSale ?? ""}:${newWithinDays ?? ""}:${pageSize}`;
   const previousCollectionKey = useRef(collectionKey);
   const [products, setProducts] = useState<Product[]>([]);
   const [page, setPage] = useState(1);
@@ -81,7 +82,7 @@ export default function CollectionPage({
     }
 
     const controller = new AbortController();
-    fetchProducts({ sort, onSale, newWithinDays, page, limit: PAGE_SIZE }, controller.signal)
+    fetchProducts({ sort, onSale, newWithinDays, page, limit: pageSize }, controller.signal)
       .then((result) => {
         if (cancelled) return;
         setProducts((current) => page === 1 ? result.data : [...current, ...result.data]);
@@ -99,7 +100,7 @@ export default function CollectionPage({
       cancelled = true;
       controller.abort();
     };
-  }, [fetchProducts, fetchProductsByIds, page, isCurated, idsKey, sort, onSale, newWithinDays, retryKey]);
+  }, [fetchProducts, fetchProductsByIds, page, isCurated, idsKey, sort, onSale, newWithinDays, pageSize, retryKey]);
 
   return (
     <>
@@ -165,7 +166,7 @@ export default function CollectionPage({
             className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
             aria-label="Loading products"
           >
-            {Array.from({ length: isCurated ? productIds.length : PAGE_SIZE }, (_, index) => (
+            {Array.from({ length: isCurated ? productIds.length : pageSize }, (_, index) => (
               <ProductCardSkeleton key={index} />
             ))}
           </div>

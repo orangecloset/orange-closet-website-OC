@@ -206,7 +206,7 @@ function DetailSkeleton({
           <div className="flex flex-col gap-3 lg:flex-row">
             <div className="flex lg:flex-col gap-2 order-2 lg:order-1 shrink-0 lg:w-20">
               <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto no-scrollbar pb-1 lg:pb-0 lg:max-h-[min(70vh,640px)]">
-                {Array.from({ length: Math.max(thumbnailCount, images.length) }, (_, index) => {
+                {Array.from({ length: Math.max(5, thumbnailCount, images.length) }, (_, index) => {
                   const frameClass = `relative block shrink-0 w-14 lg:w-20 aspect-square overflow-hidden border ${
                     index === 0 ? "border-black" : "border-transparent"
                   }`;

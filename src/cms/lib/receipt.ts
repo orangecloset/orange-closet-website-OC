@@ -88,8 +88,8 @@ const RECEIPT_STYLES = `
   .store-name { font-size: 20px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
   .receipt-title { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; margin-top: 4px; color: #444; }
   .status-banner { margin-top: 12px; padding: 8px 12px; border: 1px solid; text-align: center; font-size: 12px; line-height: 1.5; }
-  .status-banner.voided { background: #ffe4e6; color: #9f1239; border-color: #fecdd3; }
-  .status-banner.returned { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
+  .status-banner.voided { color: #9f1239; border-color: #fecdd3; }
+  .status-banner.returned { color: #1e40af; border-color: #bfdbfe; }
   .status-banner-title { font-weight: 700; }
   .status-banner-reason { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
   .product { display: flex; gap: 14px; padding: 16px 0; border-bottom: 1px solid #ddd; }
