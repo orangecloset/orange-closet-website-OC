@@ -26,7 +26,7 @@ function IconBase({ strokeWidth = 1.25, children, ...props }: SVGProps<SVGSVGEle
 
 function DotIconBase({
   hasDot,
-  dotColor = "currentColor",
+  dotColor = "#000",
   dotY,
   children,
   ...props

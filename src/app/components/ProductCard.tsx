@@ -17,12 +17,15 @@ const MAX_CARD_SWATCHES = 4;
 
 function CardMedia({ product, variant, color }: { product: Product; variant: ProductCardVariant; color: ProductColor }) {
   const soldOut = product.inStock === false;
+  const hasSecondImage = color.images.length > 1;
   const saleInfo = getSaleInfo(product.price, product.compareAtPrice);
   const image = (
     <ProductCardImage
       images={color.images}
       alt={`${product.name} - ${color.name}`}
       className="w-full h-full object-cover"
+      hoverIndex={hasSecondImage ? 1 : undefined}
+      disabled={soldOut}
     />
   );
 
