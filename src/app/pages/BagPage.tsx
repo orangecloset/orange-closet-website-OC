@@ -149,7 +149,7 @@ export default function BagPage() {
   if (bag.items.length === 0) {
     return (
       <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
-        <BagIcon className="w-10 h-10 text-gray-300 mb-5" />
+        <BagIcon className="w-16 h-16 sm:w-20 sm:h-20 text-gray-300 mb-5" />
         <h1 className="text-2xl sm:text-3xl font-semibold mb-3">
           Your bag is empty
         </h1>

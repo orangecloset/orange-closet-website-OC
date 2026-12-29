@@ -245,7 +245,7 @@ export default function CategoryPage() {
 
   const viewport = useViewport();
   const cols = viewport === "desktop" ? 4 : viewport === "tablet" ? 3 : 2;
-  const defaultRows = viewport === "desktop" ? 8 : viewport === "tablet" ? 10 : 14;
+  const defaultRows = viewport === "desktop" ? 8 : viewport === "tablet" ? 10 : 15;
   const storageKey = `cat-loaded-rows-${location.pathname}`;
   const [loadedRows, setLoadedRows] = useState(() => {
     try {

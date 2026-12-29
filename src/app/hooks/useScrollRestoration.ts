@@ -173,7 +173,7 @@ export function useScrollRestoration() {
       restorePosition(pathname, saved);
     } else {
       cancelRestore();
-      if (prevSection.current !== currentSection) {
+      if (prevSection.current !== currentSection || previousPath !== pathname) {
         suppressUntilRef.current = performance.now() + 150;
         window.scrollTo(0, 0);
         scrollPositionsRef.current[pathname] = 0;

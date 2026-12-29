@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X, ChevronDown } from "lucide-react";
-import { BagIcon, SearchIcon, ShareIcon } from "./icons";
+import { X, ChevronDown } from "lucide-react";
+import { BagIcon, MenuIcon, SearchIcon, ShareIcon } from "./icons";
 import { TYPE_LABELS, primaryColor } from "../../data/products";
 import { useCatalog } from "../context/CatalogContext";
 import { useBag } from "../context/BagContext";
@@ -377,10 +377,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label="Toggle menu"
             >
-              <Menu className="w-5 h-5" />
-              {isCustomer && bagHasItems && (
-                <span className="absolute right-0.5 top-0.5 w-1.5 h-1.5 rounded-full bg-black" />
-              )}
+              <MenuIcon hasDot={isCustomer && bagHasItems} className="w-5 h-5" />
             </button>
 
             <nav className="hidden lg:flex items-center text-[13px] uppercase tracking-wide shrink-0">
@@ -469,10 +466,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                     isBagActive ? "text-black" : "text-gray-500 hover:text-black"
                   }`}
                 >
-                  <BagIcon className="w-[22px] h-[22px]" />
-                  {bagHasItems && (
-                    <span className="absolute -right-1 -top-1 w-1.5 h-1.5 rounded-full bg-black" />
-                  )}
+                  <BagIcon hasDot={bagHasItems} className="w-[22px] h-[22px]" />
                 </Link>
               ) : (
                 showShare && (
@@ -699,10 +693,7 @@ export default function Header({ onShare, showShare = true }: HeaderProps) {
                       isBagActive ? "text-black" : "text-gray-500 hover:text-black"
                     }`}
                   >
-                    <BagIcon className="w-[22px] h-[22px]" />
-                    {bagHasItems && (
-                      <span className="absolute right-0 top-0 w-1.5 h-1.5 rounded-full bg-black" />
-                    )}
+                    <BagIcon hasDot={bagHasItems} className="w-[22px] h-[22px]" />
                   </Link>
                 )}
                 {showShare && (

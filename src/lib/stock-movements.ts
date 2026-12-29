@@ -76,11 +76,16 @@ export function applyStockChanges(colors: unknown, changes: StockChange[]): unkn
 export function mergePreservedStock(
   colors: unknown,
   oldColors: unknown
-): { colors: unknown[]; removedInStock: string[] } {
+): {
+  colors: unknown[];
+  removedInStock: string[];
+  preservedBefore: Map<string, number>;
+} {
   const oldStock = flattenStock(oldColors);
   const oldColorList = Array.isArray(oldColors) ? oldColors : [];
   const incoming = Array.isArray(colors) ? colors : [];
   const consumedOldKeys = new Set<string>();
+  const preservedBefore = new Map<string, number>();
 
   const merged = incoming.map((color, incomingIndex) => {
     if (!color || typeof color !== "object") return color;
@@ -121,7 +126,10 @@ export function mergePreservedStock(
         const oldKey = stockKey(oldColorName, oldSizeName);
 
         const preservedStock = oldStock.get(oldKey);
-        if (preservedStock !== undefined) consumedOldKeys.add(oldKey);
+        if (preservedStock !== undefined) {
+          consumedOldKeys.add(oldKey);
+          preservedBefore.set(stockKey(colorName, sizeName), preservedStock);
+        }
         return {
           ...s,
           stock: preservedStock
@@ -139,7 +147,7 @@ export function mergePreservedStock(
     }
   }
 
-  return { colors: merged, removedInStock };
+  return { colors: merged, removedInStock, preservedBefore };
 }
 
 function movementId(): string {

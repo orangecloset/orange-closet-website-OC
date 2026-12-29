@@ -736,6 +736,7 @@ app.put("/:id", async (c) => {
       ? body.stockReason.trim().slice(0, 200)
       : null;
 
+  let preservedBefore: Map<string, number> | null = null;
   if (body.colors === undefined) {
     values.colors = oldRow.colors;
   } else if (!legacyReason) {
@@ -751,6 +752,7 @@ app.put("/:id", async (c) => {
       );
     }
     values.colors = merged.colors;
+    preservedBefore = merged.preservedBefore;
     if (hasInvalidStock(values.colors)) {
       return c.json(
         {
@@ -789,7 +791,7 @@ app.put("/:id", async (c) => {
     ? buildStockDiffMovements({
         productId: id,
         productName: values.name ?? oldRow.name,
-        before: flattenStock(oldRow.colors),
+        before: preservedBefore ?? flattenStock(oldRow.colors),
         after: flattenStock(values.colors ?? []),
         kind: "edit",
         reason: stockReason,
