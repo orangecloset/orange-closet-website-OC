@@ -77,8 +77,14 @@ function getPreviewImages(state: unknown): string[] {
     : [];
 }
 
-function DetailSkeleton({ images = [] }: { images?: string[] }) {
-  const bar = "animate-pulse bg-gray-200";
+function DetailSkeleton({
+  images = [],
+  isCustomer,
+}: {
+  images?: string[];
+  isCustomer: boolean;
+}) {
+  const bar = "skeleton-shimmer";
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6" aria-label="Loading product">
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-14">
@@ -121,7 +127,7 @@ function DetailSkeleton({ images = [] }: { images?: string[] }) {
                 decoding="async"
               />
             ) : (
-              <div className="order-1 aspect-square w-full animate-pulse bg-gray-200 sm:aspect-[4/3] lg:order-2 lg:aspect-[3/4] lg:flex-1" />
+              <div className={`order-1 aspect-square w-full sm:aspect-[4/3] lg:order-2 lg:aspect-[3/4] lg:flex-1 ${bar}`} />
             )}
           </div>
         </div>
@@ -155,13 +161,15 @@ function DetailSkeleton({ images = [] }: { images?: string[] }) {
               ))}
             </div>
           </div>
-          <div className="mt-5 border-t border-gray-200 pt-5">
-            <span className={`${bar} mb-3 block h-3 w-20`} />
-            <div className="flex gap-3">
-              <span className={`${bar} h-11 w-24`} />
-              <span className={`${bar} h-11 flex-1`} />
+          {isCustomer && (
+            <div className="mt-5 border-t border-gray-200 pt-5">
+              <span className={`${bar} mb-3 block h-3 w-20`} />
+              <div className="flex gap-3">
+                <span className={`${bar} h-11 w-24`} />
+                <span className={`${bar} h-11 flex-1`} />
+              </div>
             </div>
-          </div>
+          )}
           <div className="mt-6 border-t border-gray-200">
             {Array.from({ length: 3 }, (_, index) => (
               <div key={index} className="flex h-[53px] items-center gap-3 border-b border-gray-200 py-4">
@@ -1116,7 +1124,12 @@ export default function ProductDetailPage() {
 
   if (!product) {
     if (productLoading) {
-      return <DetailSkeleton images={previewImagesReady ? previewImages : []} />;
+      return (
+        <DetailSkeleton
+          images={previewImagesReady ? previewImages : []}
+          isCustomer={isCustomer}
+        />
+      );
     }
     return (
       <section className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-24 min-h-full flex flex-col items-center justify-center text-center">
@@ -1135,7 +1148,12 @@ export default function ProductDetailPage() {
   }
 
   if (!initialImagesReady) {
-    return <DetailSkeleton images={previewImagesReady ? previewImages : []} />;
+    return (
+      <DetailSkeleton
+        images={previewImagesReady ? previewImages : []}
+        isCustomer={isCustomer}
+      />
+    );
   }
 
   const color = activeColor!;
@@ -1222,7 +1240,7 @@ export default function ProductDetailPage() {
                       }
                     />
                     {!loadedThumbnailSources.includes(src) && (
-                      <span className="absolute inset-0 animate-pulse bg-gray-200" />
+                      <span className="skeleton-shimmer absolute inset-0" />
                     )}
                   </button>
                 ))}
