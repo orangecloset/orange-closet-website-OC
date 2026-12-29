@@ -45,8 +45,20 @@ export function useProductSuggestions(query: string) {
   });
 }
 
+export const categoryCountKeys = {
+  all: ["category-counts"] as const,
+};
+
+export function useCategoryProductCounts() {
+  return useQuery({
+    queryKey: categoryCountKeys.all,
+    queryFn: () => api.getCategoryProductCounts(),
+  });
+}
+
 export function invalidateProducts() {
   void queryClient.invalidateQueries({ queryKey: productKeys.all });
+  void queryClient.invalidateQueries({ queryKey: categoryCountKeys.all });
   void queryClient.invalidateQueries({ queryKey: ["product-activities"] });
   invalidateDashboard();
 }

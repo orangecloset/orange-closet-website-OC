@@ -1,7 +1,7 @@
 import { type FormEvent } from "react";
 import { Pencil, Trash2, X } from "lucide-react";
 import type { ProductTypeInfo, TypeCategory } from "../../data/store-types";
-import { Button, Input, Label, Modal } from "./ui";
+import { ActionMenu, Button, Input, Label, Modal } from "./ui";
 import { UploadButton } from "./UploadButton";
 import { SortableList, DragHandle } from "./SortableList";
 import { slugify, type SubCategoryForm } from "../lib/formHelpers";
@@ -22,6 +22,7 @@ function SubCategoryFormModal({
   onSetSubDeleteIndex,
   onClearEdit,
   onReorder,
+  subCategoryCounts,
 }: {
   open: boolean;
   onClose: () => void;
@@ -38,6 +39,7 @@ function SubCategoryFormModal({
   onSetSubDeleteIndex: (index: number) => void;
   onClearEdit: () => void;
   onReorder: (categories: TypeCategory[]) => void;
+  subCategoryCounts: Record<string, number> | null;
 }) {
   return (
     <Modal
@@ -68,44 +70,6 @@ function SubCategoryFormModal({
       }
     >
       <div className="flex flex-col gap-4">
-        {subCategoryTarget && subCategoryTarget.categories.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <Label>Existing sub-categories</Label>
-            <div className="flex flex-col gap-1.5">
-              <SortableList
-                items={subCategoryTarget.categories}
-                onReorder={onReorder}
-                keyExtractor={(c) => c.slug}
-                renderItem={(c, index, dragHandleProps) => (
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <DragHandle handleProps={dragHandleProps} />
-                      {c.heroImage && (
-                        <img
-                          src={c.heroImage}
-                          alt=""
-                          className="h-7 w-7 shrink-0 rounded object-cover bg-[var(--bg-base)]"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] text-[var(--fg-base)]">{c.label}</p>
-                        <p className="truncate text-xs text-[var(--fg-muted)]">{c.slug}</p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button variant="ghost" size="small" onClick={() => onEditSubCategory(index)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="small" onClick={() => onSetSubDeleteIndex(index)}>
-                        <Trash2 className="h-4 w-4 text-[var(--tag-red-text)]" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              />
-            </div>
-          </div>
-        )}
         <form
           id="sub-category-form"
           onSubmit={onSubmit}
@@ -187,6 +151,58 @@ function SubCategoryFormModal({
             </div>
           </div>
         </form>
+        {subCategoryTarget && subCategoryTarget.categories.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <Label>Existing sub-categories</Label>
+            <div className="flex flex-col gap-1.5">
+              <SortableList
+                items={subCategoryTarget.categories}
+                onReorder={onReorder}
+                keyExtractor={(c) => c.slug}
+                renderItem={(c, index, dragHandleProps) => (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <DragHandle handleProps={dragHandleProps} />
+                      {c.heroImage && (
+                        <img
+                          src={c.heroImage}
+                          alt=""
+                          className="h-7 w-7 shrink-0 rounded object-cover bg-[var(--bg-base)]"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] text-[var(--fg-base)]">{c.label}</p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className="min-w-6 text-right text-[13px] tabular-nums text-[var(--fg-muted)]"
+                        title={`${subCategoryCounts ? (subCategoryCounts[c.slug] ?? 0) : "…"} product(s)`}
+                      >
+                        {subCategoryCounts ? (subCategoryCounts[c.slug] ?? 0) : "…"}
+                      </span>
+                      <ActionMenu
+                        items={[
+                          {
+                            label: "Edit",
+                            icon: <Pencil className="h-4 w-4" />,
+                            onClick: () => onEditSubCategory(index),
+                          },
+                          {
+                            label: "Delete",
+                            icon: <Trash2 className="h-4 w-4" />,
+                            danger: true,
+                            onClick: () => onSetSubDeleteIndex(index),
+                          },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                )}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   );

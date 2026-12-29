@@ -350,6 +350,33 @@ app.get("/", async (c) => {
   });
 });
 
+app.get("/category-counts", async (c) => {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+
+  const db = getDb(c.env);
+  const rows = await db
+    .select({
+      type: schema.products.type,
+      category: schema.products.category,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(schema.products)
+    .where(isNull(schema.products.deletedAt))
+    .groupBy(schema.products.type, schema.products.category);
+
+  const byType: Record<string, number> = {};
+  const bySubcategory: Record<string, Record<string, number>> = {};
+  for (const row of rows) {
+    const count = Number(row.count) || 0;
+    byType[row.type] = (byType[row.type] ?? 0) + count;
+    const sub = (bySubcategory[row.type] ??= {});
+    sub[row.category] = (sub[row.category] ?? 0) + count;
+  }
+
+  return c.json({ byType, bySubcategory });
+});
+
 app.post("/", async (c) => {
   const rl = await rateLimit(c.env, c.req.raw.headers, {
     key: "products-create",

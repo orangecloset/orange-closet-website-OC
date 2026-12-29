@@ -265,11 +265,11 @@ const badgeColors: Record<BadgeColor, string> = {
 };
 
 const badgeSizes: Record<BadgeSize, string> = {
-  "2xsmall": "h-5 w-auto px-2 text-[12px] sm:w-16 sm:px-1",
-  xsmall: "h-6 w-auto px-2 text-[12px] sm:w-[88px] sm:px-1",
-  small: "h-7 w-auto px-2.5 text-[12px] sm:w-24 sm:px-2",
-  base: "h-8 w-auto px-3 text-[12px] sm:w-28 sm:px-3",
-  large: "h-10 w-auto px-3.5 text-[13px] sm:w-32 sm:px-4",
+  "2xsmall": "h-5 w-16 px-1 text-[12px]",
+  xsmall: "h-6 w-[88px] px-1 text-[12px]",
+  small: "h-7 w-24 px-2 text-[12px]",
+  base: "h-8 w-28 px-3 text-[12px]",
+  large: "h-10 w-32 px-4 text-[13px]",
 };
 
 export function Badge({

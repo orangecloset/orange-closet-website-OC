@@ -67,6 +67,11 @@ export type PagedProducts = {
   hasPrevPage: boolean;
 };
 
+export type CategoryProductCounts = {
+  byType: Record<string, number>;
+  bySubcategory: Record<string, Record<string, number>>;
+};
+
 export type ProductStats = {
   total: number;
   active: number;
@@ -213,6 +218,9 @@ export const api = {
     ),
 
   getProductStats: () => request<ProductStats>("/api/products?stats=1"),
+
+  getCategoryProductCounts: () =>
+    request<CategoryProductCounts>("/api/products/category-counts"),
 
   patchProduct: (id: string, patch: Record<string, unknown>) =>
     request<{ ok: true }>(`/api/products/${id}`, {

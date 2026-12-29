@@ -3,9 +3,9 @@ import { Plus, Pencil, Trash2 } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import { useCms } from "../store/cmsContext";
 import { api } from "../lib/api";
-import { invalidateProducts } from "../lib/queries";
+import { invalidateProducts, useCategoryProductCounts } from "../lib/queries";
 import { UNCATEGORIZED_CATEGORY, type ProductTypeInfo, type TypeCategory } from "../../data/store-types";
-import { Button, Container, Header, Input, Label, Modal, MobileList, Select } from "../components/ui";
+import { ActionMenu, Button, Container, Header, Input, Label, Modal, MobileList, Select } from "../components/ui";
 import { DndContainer, SortableItems, DragHandle } from "../components/SortableList";
 import { arrayMove } from "@dnd-kit/sortable";
 import { TypeFormModal } from "../components/TypeFormModal";
@@ -18,6 +18,20 @@ const RESERVED_TYPE_PATHS = new Set(["shopping-bag"]);
 export default function TypesPage() {
   const { types, addType, updateType, reorderTypes, deleteType, flushSaves } = useCms();
   const { showToast } = useToast();
+  const {
+    data: productCounts,
+    isPending: countsPending,
+    isError: countsError,
+  } = useCategoryProductCounts();
+  const typeProductCount = (slug: string): string | number => {
+    if (countsPending) return "…";
+    if (countsError) return "—";
+    return productCounts?.byType[slug] ?? 0;
+  };
+  const subCategoryCounts = (typeSlug: string): Record<string, number> | null => {
+    if (countsPending || countsError) return null;
+    return productCounts?.bySubcategory[typeSlug] ?? {};
+  };
   const [deleteProductCount, setDeleteProductCount] = useState(0);
   const [deleteCountLoading, setDeleteCountLoading] = useState(false);
   const [deleteCountError, setDeleteCountError] = useState(false);
@@ -412,13 +426,14 @@ export default function TypesPage() {
 
       <Container>
         <div className="hidden overflow-x-auto md:block">
-          <div className="w-full min-w-[640px] text-left">
+          <div className="w-full min-w-[760px] text-left">
             <div className="flex border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
               <div className="w-10 px-4 py-2.5 font-medium"></div>
               <div className="flex-1 px-6 py-2.5 font-medium">Type</div>
               <div className="w-40 px-6 py-2.5 font-medium">Route</div>
               <div className="w-36 px-6 py-2.5 font-medium">Sub-categories</div>
-              <div className="w-20 px-6 py-2.5 text-right font-medium">Actions</div>
+              <div className="w-24 px-6 py-2.5 font-medium">Products</div>
+              <div className="w-16 px-3 py-2.5 text-right font-medium">Actions</div>
             </div>
             <DndContainer
               onDragEnd={(activeId, overId) => {
@@ -444,7 +459,6 @@ export default function TypesPage() {
                       />
                       <div className="min-w-0">
                         <p className="truncate text-sm text-[var(--fg-base)]">{t.label}</p>
-                        <p className="truncate text-xs text-[var(--fg-muted)]">{t.slug}</p>
                       </div>
                     </div>
                     <div className="flex w-40 items-center px-6 py-3 text-sm text-[var(--fg-muted)]">{t.route}</div>
@@ -457,28 +471,30 @@ export default function TypesPage() {
                         {t.categories.length}
                       </button>
                     </div>
-                    <div className="flex w-20 items-center justify-end gap-1 px-6 py-3">
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        onClick={() => openAddSubCategory(t)}
-                        title="Add sub-category"
-                        aria-label="Add sub-category"
-                      >
-                        <Plus className="h-4 w-4 text-[var(--tag-green-text)]" />
-                      </Button>
-                      <Button variant="ghost" size="small" onClick={() => openEdit(t)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        onClick={() => openDeleteType(t.slug)}
-                        title="Delete"
-                        aria-label="Delete category"
-                      >
-                        <Trash2 className="h-4 w-4 shrink-0 text-[var(--tag-red-text)]" />
-                      </Button>
+                    <div className="flex w-24 items-center px-6 py-3 text-sm tabular-nums text-[var(--fg-base)]">
+                      {typeProductCount(t.slug)}
+                    </div>
+                    <div className="flex w-16 items-center justify-end px-3 py-3">
+                      <ActionMenu
+                        items={[
+                          {
+                            label: "Add sub-category",
+                            icon: <Plus className="h-4 w-4" />,
+                            onClick: () => openAddSubCategory(t),
+                          },
+                          {
+                            label: "Edit",
+                            icon: <Pencil className="h-4 w-4" />,
+                            onClick: () => openEdit(t),
+                          },
+                          {
+                            label: "Delete",
+                            icon: <Trash2 className="h-4 w-4" />,
+                            danger: true,
+                            onClick: () => openDeleteType(t.slug),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 )}
@@ -516,8 +532,11 @@ export default function TypesPage() {
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-[var(--fg-base)]">{t.label}</p>
-                    <p className="truncate text-xs text-[var(--fg-muted)]">{t.slug}</p>
                     <p className="truncate text-xs text-[var(--fg-muted)]">{t.route}</p>
+                    <p className="truncate text-xs text-[var(--fg-muted)]">
+                      <span className="tabular-nums">{typeProductCount(t.slug)}</span>{" "}
+                      product{typeProductCount(t.slug) === 1 ? "" : "s"}
+                    </p>
                     <button
                       type="button"
                       onClick={() => openAddSubCategory(t)}
@@ -526,28 +545,27 @@ export default function TypesPage() {
                       {t.categories.length} sub-categor{t.categories.length === 1 ? "y" : "ies"}
                     </button>
                   </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      onClick={() => openAddSubCategory(t)}
-                      title="Add sub-category"
-                      aria-label="Add sub-category"
-                    >
-                      <Plus className="h-4 w-4 text-[var(--tag-green-text)]" />
-                    </Button>
-                    <Button variant="ghost" size="small" onClick={() => openEdit(t)} aria-label={`Edit ${t.label}`}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      onClick={() => openDeleteType(t.slug)}
-                      title="Delete"
-                      aria-label="Delete category"
-                    >
-                      <Trash2 className="h-4 w-4 shrink-0 text-[var(--tag-red-text)]" />
-                    </Button>
+                  <div className="flex shrink-0 items-center">
+                    <ActionMenu
+                      items={[
+                        {
+                          label: "Add sub-category",
+                          icon: <Plus className="h-4 w-4" />,
+                          onClick: () => openAddSubCategory(t),
+                        },
+                        {
+                          label: "Edit",
+                          icon: <Pencil className="h-4 w-4" />,
+                          onClick: () => openEdit(t),
+                        },
+                        {
+                          label: "Delete",
+                          icon: <Trash2 className="h-4 w-4" />,
+                          danger: true,
+                          onClick: () => openDeleteType(t.slug),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
               )}
@@ -591,6 +609,9 @@ export default function TypesPage() {
         onSetSubDeleteIndex={openSubCategoryDelete}
         onClearEdit={clearSubEdit}
         onReorder={handleSubCategoryReorder}
+        subCategoryCounts={
+          subCategoryTarget ? subCategoryCounts(subCategoryTarget.slug) : {}
+        }
       />
 
       <Modal
