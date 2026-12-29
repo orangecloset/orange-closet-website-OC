@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, Loader2, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+import { Ban, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useToast } from "../store/toastContext";
 import {
+  ActionMenu,
   Badge,
   Button,
   ConfirmDialog,
@@ -19,14 +20,16 @@ const accountsCache = { data: null as CmsUser[] | null, ts: 0 };
 import { getCmsSession, updateStoredUser, authClient } from "../store/auth";
 import { formatDate } from "../lib/utils";
 
+function invalidateAccountsCache() {
+  accountsCache.data = null;
+  accountsCache.ts = 0;
+}
+
 function roleBadge(role: string) {
   if (role === "super_admin") {
     return (
       <Badge color="orange" className="min-w-0 sm:min-w-[104px]">
-        <span className="inline-flex items-center gap-1">
-          <ShieldCheck className="h-3 w-3" />
-          Super Admin
-        </span>
+        Super Admin
       </Badge>
     );
   }
@@ -54,34 +57,43 @@ export default function AccountsPage() {
   const [users, setUsers] = useState<CmsUser[]>(accountsValid ? accountsCache.data! : []);
   const [loading, setLoading] = useState(!accountsValid);
   const [deleteTarget, setDeleteTarget] = useState<CmsUser | null>(null);
+  const [blockTarget, setBlockTarget] = useState<CmsUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [createError, setCreateError] = useState("");
   const [creatingBusy, setCreatingBusy] = useState(false);
 
-  const loadUsers = useCallback(async () => {
-    const now = Date.now();
-    if (accountsCache.data && now - accountsCache.ts < CACHE_TTL_MS) {
-      setUsers(accountsCache.data);
-      setLoading(false);
-      return;
-    }
-    try {
-      const data = await api.listUsers();
-      accountsCache.data = data;
-      accountsCache.ts = Date.now();
-      setUsers(data);
-    } catch (err) {
-      console.error("[cms] failed to load users", err);
-      showToast("Couldn't load accounts. (ACC_01)");
-    } finally {
-      setLoading(false);
-    }
-  }, [showToast]);
+  const loadUsers = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      if (!force && accountsCache.data && now - accountsCache.ts < CACHE_TTL_MS) {
+        setUsers(accountsCache.data);
+        setLoading(false);
+        return;
+      }
+      try {
+        const data = await api.listUsers();
+        accountsCache.data = data;
+        accountsCache.ts = Date.now();
+        setUsers(data);
+      } catch (err) {
+        console.error("[cms] failed to load users", err);
+        showToast("Couldn't load accounts. (ACC_01)");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     void loadUsers();
+  }, [loadUsers]);
+
+  const refreshUsers = useCallback(async () => {
+    invalidateAccountsCache();
+    await loadUsers(true);
   }, [loadUsers]);
 
   const handleSetRole = async (user: CmsUser, role: "staff" | "pending") => {
@@ -89,7 +101,7 @@ export default function AccountsPage() {
     try {
       await api.setUserRole(user.id, role);
       showToast(role === "staff" ? `${user.email} unblocked.` : `${user.email} blocked.`);
-      await loadUsers();
+      await refreshUsers();
     } catch (err) {
       console.error("[cms] failed to update user", err);
       showToast("Couldn't update the account. (ACC_02)");
@@ -105,13 +117,19 @@ export default function AccountsPage() {
       await api.deleteUser(deleteTarget.id);
       showToast(`${deleteTarget.email} removed.`);
       setDeleteTarget(null);
-      await loadUsers();
+      await refreshUsers();
     } catch (err) {
       console.error("[cms] failed to delete user", err);
       showToast("Couldn't remove the account. (ACC_03)");
     } finally {
       setBusyId(null);
     }
+  };
+
+  const openCreate = () => {
+    setForm({ name: "", email: "", password: "" });
+    setCreateError("");
+    setCreating(true);
   };
 
   const handleCreate = async (e: FormEvent) => {
@@ -127,7 +145,7 @@ export default function AccountsPage() {
       showToast(`${form.email.trim()} created.`);
       setCreating(false);
       setForm({ name: "", email: "", password: "" });
-      await loadUsers();
+      await refreshUsers();
     } catch (err) {
       console.error("[cms] failed to create user", err);
       const message = err instanceof Error ? err.message : "";
@@ -169,7 +187,7 @@ export default function AccountsPage() {
       await api.updateAccount(editTarget.id, { name, email });
       showToast(`${email} updated.`);
       setEditTarget(null);
-      await loadUsers();
+      await refreshUsers();
       if (me && editTarget.id === me.id) updateStoredUser({ name, email });
     } catch (err) {
       console.error("[cms] failed to update account", err);
@@ -247,6 +265,7 @@ export default function AccountsPage() {
         showToast("Saved, but the CMS list couldn't be refreshed. It will sync on next sign-in.");
       }
       updateStoredUser({ name, email });
+      await refreshUsers();
       showToast("Your account has been updated.");
       setProfileOpen(false);
     } catch (err) {
@@ -353,6 +372,36 @@ export default function AccountsPage() {
     );
   }
 
+  const renderActions = (u: CmsUser) => {
+    if (busyId === u.id) {
+      return <Loader2 className="h-4 w-4 animate-spin text-[var(--fg-muted)]" />;
+    }
+    return (
+      <ActionMenu
+        items={[
+          { label: "Edit", icon: <Pencil className="h-4 w-4" />, onClick: () => openEditAccount(u) },
+          u.role === "pending"
+            ? {
+                label: "Unblock",
+                icon: <Check className="h-4 w-4" />,
+                onClick: () => void handleSetRole(u, "staff"),
+              }
+            : {
+                label: "Block",
+                icon: <Ban className="h-4 w-4" />,
+                onClick: () => setBlockTarget(u),
+              },
+          {
+            label: "Delete",
+            icon: <Trash2 className="h-4 w-4" />,
+            danger: true,
+            onClick: () => setDeleteTarget(u),
+          },
+        ]}
+      />
+    );
+  };
+
   return (
     <div className="flex flex-col gap-y-3">
       <Header
@@ -361,7 +410,7 @@ export default function AccountsPage() {
         actions={
           <>
             {myAccountButton}
-            <Button variant="primary" size="header" onClick={() => setCreating(true)}>
+            <Button variant="primary" size="header" onClick={openCreate}>
               <Plus className="h-4 w-4" />
               Add Account
             </Button>
@@ -370,10 +419,6 @@ export default function AccountsPage() {
       />
 
       <Container>
-        <div className="px-4 py-3 text-xs text-[var(--fg-muted)] sm:px-6">
-          Signed in as <span className="font-medium text-[var(--fg-base)]">{me?.email}</span>
-        </div>
-
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[560px] text-left">
             <thead>
@@ -382,7 +427,7 @@ export default function AccountsPage() {
                 <th className="px-6 py-2.5 font-medium">Email</th>
                 <th className="w-36 px-6 py-2.5 font-medium">Role</th>
                 <th className="w-32 px-6 py-2.5 font-medium">Joined</th>
-                <th className="w-44 px-6 py-2.5 font-medium text-right">Actions</th>
+                <th className="w-24 px-6 py-2.5 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -418,52 +463,8 @@ export default function AccountsPage() {
                         {formatDate(u.createdAt)}
                       </td>
                       <td className="px-6 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {!isSuper && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="small"
-                                disabled={busyId === u.id}
-                                onClick={() => openEditAccount(u)}
-                                aria-label={`Edit ${u.email}`}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              {u.role === "pending" ? (
-                                <Button
-                                  variant="primary"
-                                  size="small"
-                                  style={{ width: 104 }}
-                                  disabled={busyId === u.id}
-                                  onClick={() => handleSetRole(u, "staff")}
-                                >
-                                  <Check className="h-4 w-4" />
-                                  Unblock
-                                </Button>
-                              ) : (
-                                <Button
-                                  variant="secondary"
-                                  size="small"
-                                  style={{ width: 104 }}
-                                  disabled={busyId === u.id}
-                                  onClick={() => handleSetRole(u, "pending")}
-                                >
-                                  <X className="h-4 w-4" />
-                                  Block
-                                </Button>
-                              )}
-                              <Button
-                                variant="danger"
-                                size="small"
-                                disabled={busyId === u.id}
-                                onClick={() => setDeleteTarget(u)}
-                                aria-label={`Remove ${u.email}`}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </>
-                          )}
+                        <div className="flex items-center justify-end">
+                          {!isSuper && renderActions(u)}
                         </div>
                       </td>
                     </tr>
@@ -497,53 +498,11 @@ export default function AccountsPage() {
                     <p className="truncate text-xs text-[var(--fg-muted)]">{u.email}</p>
                     <p className="mt-0.5 text-xs text-[var(--fg-muted)]">Joined {formatDate(u.createdAt)}</p>
                   </div>
-                  {roleBadge(u.role)}
-                </div>
-                {!isSuper && (
-                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      disabled={busyId === u.id}
-                      onClick={() => openEditAccount(u)}
-                      aria-label={`Edit ${u.email}`}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    {u.role === "pending" ? (
-                      <Button
-                        variant="primary"
-                        size="small"
-                        style={{ width: 104 }}
-                        disabled={busyId === u.id}
-                        onClick={() => handleSetRole(u, "staff")}
-                      >
-                        <Check className="h-4 w-4" />
-                        Unblock
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        style={{ width: 104 }}
-                        disabled={busyId === u.id}
-                        onClick={() => handleSetRole(u, "pending")}
-                      >
-                        <X className="h-4 w-4" />
-                        Block
-                      </Button>
-                    )}
-                    <Button
-                      variant="danger"
-                      size="small"
-                      disabled={busyId === u.id}
-                      onClick={() => setDeleteTarget(u)}
-                      aria-label={`Remove ${u.email}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {roleBadge(u.role)}
+                    {!isSuper && renderActions(u)}
                   </div>
-                )}
+                </div>
               </div>
             );
           })}
@@ -662,6 +621,22 @@ export default function AccountsPage() {
             : ""
         }
         confirmLabel="Remove"
+        confirmKeyword={deleteTarget?.name}
+      />
+
+      <ConfirmDialog
+        open={blockTarget !== null}
+        onClose={() => setBlockTarget(null)}
+        onConfirm={() => {
+          if (blockTarget) void handleSetRole(blockTarget, "pending");
+        }}
+        title="Block Account"
+        description={
+          blockTarget
+            ? `Are you sure you want to block ${blockTarget.name} (${blockTarget.email})? They will no longer be able to sign in to the CMS.`
+            : ""
+        }
+        confirmLabel="Block"
       />
     </div>
   );
