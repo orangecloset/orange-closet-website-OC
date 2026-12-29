@@ -426,14 +426,14 @@ export default function TypesPage() {
 
       <Container>
         <div className="hidden overflow-x-auto md:block">
-          <div className="w-full min-w-[760px] text-left">
-            <div className="flex border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
-              <div className="w-10 px-4 py-2.5 font-medium"></div>
-              <div className="flex-1 px-6 py-2.5 font-medium">Type</div>
-              <div className="w-40 px-6 py-2.5 font-medium">Route</div>
-              <div className="w-36 px-6 py-2.5 font-medium">Sub-categories</div>
-              <div className="w-24 px-6 py-2.5 font-medium">Products</div>
-              <div className="w-16 px-3 py-2.5 text-right font-medium">Actions</div>
+          <div className="w-full min-w-[860px] text-left">
+            <div className="flex items-center border-b border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
+              <div className="w-10 shrink-0 px-3 py-2.5 font-medium"></div>
+              <div className="min-w-[220px] flex-1 px-4 py-2.5 font-medium">Category</div>
+              <div className="w-48 shrink-0 px-4 py-2.5 font-medium">Route</div>
+              <div className="w-32 shrink-0 px-4 py-2.5 font-medium">Sub-categories</div>
+              <div className="w-24 shrink-0 px-4 py-2.5 font-medium">Products</div>
+              <div className="w-24 shrink-0 px-4 py-2.5 text-right font-medium">Actions</div>
             </div>
             <DndContainer
               onDragEnd={(activeId, overId) => {
@@ -447,34 +447,36 @@ export default function TypesPage() {
                 items={types}
                 keyExtractor={(t) => t.slug}
                 renderItem={(t, _index, dragHandleProps) => (
-                  <div className="flex border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]">
-                    <div className="w-10 px-4 py-3">
+                  <div className="flex items-center border-b border-[var(--border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--bg-subtle-hover)]">
+                    <div className="flex w-10 shrink-0 justify-center px-3 py-3">
                       <DragHandle handleProps={dragHandleProps} />
                     </div>
-                    <div className="flex flex-1 items-center gap-3 px-6 py-3">
+                    <div className="flex min-w-[220px] flex-1 items-center gap-3 px-4 py-3">
                       <img
                         src={t.heroImage}
                         alt=""
                         className="h-10 w-10 shrink-0 rounded object-cover bg-[var(--bg-subtle)]"
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-sm text-[var(--fg-base)]">{t.label}</p>
+                        <p className="truncate text-sm text-[var(--fg-base)]" title={t.label}>{t.label}</p>
                       </div>
                     </div>
-                    <div className="flex w-40 items-center px-6 py-3 text-sm text-[var(--fg-muted)]">{t.route}</div>
-                    <div className="flex w-36 items-center px-6 py-3">
+                    <div className="flex w-48 shrink-0 items-center px-4 py-3">
+                      <span className="truncate text-sm text-[var(--fg-muted)]" title={t.route}>{t.route}</span>
+                    </div>
+                    <div className="flex w-32 shrink-0 items-center px-4 py-3">
                       <button
                         type="button"
                         onClick={() => openAddSubCategory(t)}
-                        className="rounded-md px-2 py-0.5 text-sm text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
+                        className="rounded-md px-2 py-0.5 text-sm tabular-nums text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)]"
                       >
                         {t.categories.length}
                       </button>
                     </div>
-                    <div className="flex w-24 items-center px-6 py-3 text-sm tabular-nums text-[var(--fg-base)]">
+                    <div className="flex w-24 shrink-0 items-center px-4 py-3 text-sm tabular-nums text-[var(--fg-base)]">
                       {typeProductCount(t.slug)}
                     </div>
-                    <div className="flex w-16 items-center justify-end px-3 py-3">
+                    <div className="flex w-24 shrink-0 items-center justify-end px-4 py-3">
                       <ActionMenu
                         items={[
                           {

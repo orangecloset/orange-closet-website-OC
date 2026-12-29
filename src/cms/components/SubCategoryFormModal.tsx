@@ -1,6 +1,7 @@
-import { type FormEvent } from "react";
-import { Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useRef, type FormEvent } from "react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type { ProductTypeInfo, TypeCategory } from "../../data/store-types";
+import { cn } from "../lib/utils";
 import { ActionMenu, Button, Input, Label, Modal } from "./ui";
 import { UploadButton } from "./UploadButton";
 import { SortableList, DragHandle } from "./SortableList";
@@ -41,14 +42,24 @@ function SubCategoryFormModal({
   onReorder: (categories: TypeCategory[]) => void;
   subCategoryCounts: Record<string, number> | null;
 }) {
+  const isEditing = editingSubIndex !== null;
+  const editingSub = isEditing ? subCategoryTarget?.categories[editingSubIndex] : undefined;
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (open && editingSubIndex !== null) {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [open, editingSubIndex]);
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={editingSubIndex !== null ? "Edit Sub-category" : "Add Sub-category"}
+      title={isEditing ? "Edit Sub-category" : "Add Sub-category"}
       description={
         subCategoryTarget
-          ? editingSubIndex !== null
+          ? isEditing
             ? `Update "${subCategoryTarget.categories[editingSubIndex]?.label ?? ""}" in ${subCategoryTarget.label}.`
             : `Add a new sub-category to ${subCategoryTarget.label}.`
           : undefined
@@ -71,13 +82,28 @@ function SubCategoryFormModal({
     >
       <div className="flex flex-col gap-4">
         <form
+          ref={formRef}
           id="sub-category-form"
           onSubmit={onSubmit}
-          className="flex flex-col gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3"
+          className={cn(
+            "flex flex-col gap-3 rounded-md border p-3 transition-colors",
+            isEditing
+              ? "border-[var(--border-interactive)] bg-[var(--bg-base)]"
+              : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
+          )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label>{editingSubIndex !== null ? "Edit sub-category" : "New sub-category"}</Label>
-            {editingSubIndex !== null && (
+            <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-[var(--fg-base)]">
+              {isEditing ? (
+                <Pencil className="h-3.5 w-3.5 shrink-0 text-[var(--fg-interactive)]" />
+              ) : (
+                <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--fg-muted)]" />
+              )}
+              <span className="truncate">
+                {isEditing ? `Editing “${editingSub?.label ?? subForm.label}”` : "New sub-category"}
+              </span>
+            </span>
+            {isEditing && (
               <Button
                 variant="ghost"
                 size="small"
@@ -160,7 +186,14 @@ function SubCategoryFormModal({
                 onReorder={onReorder}
                 keyExtractor={(c) => c.slug}
                 renderItem={(c, index, dragHandleProps) => (
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2">
+                  <div
+                    className={cn(
+                      "flex items-center justify-between gap-2 rounded-md border px-3 py-2 transition-colors",
+                      editingSubIndex === index
+                        ? "border-[var(--border-interactive)] bg-[var(--bg-base)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
+                    )}
+                  >
                     <div className="flex min-w-0 items-center gap-2">
                       <DragHandle handleProps={dragHandleProps} />
                       {c.heroImage && (
