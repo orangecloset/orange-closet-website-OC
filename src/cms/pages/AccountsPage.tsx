@@ -33,10 +33,10 @@ function roleBadge(role: string) {
       </Badge>
     );
   }
-  if (role === "staff") {
+  if (role === "admin") {
     return (
       <Badge color="green" className="min-w-0 sm:min-w-[104px]">
-        Staff
+        Admin
       </Badge>
     );
   }
@@ -96,11 +96,11 @@ export default function AccountsPage() {
     await loadUsers(true);
   }, [loadUsers]);
 
-  const handleSetRole = async (user: CmsUser, role: "staff" | "pending") => {
+  const handleSetRole = async (user: CmsUser, role: "admin" | "pending") => {
     setBusyId(user.id);
     try {
       await api.setUserRole(user.id, role);
-      showToast(role === "staff" ? `${user.email} unblocked.` : `${user.email} blocked.`);
+      showToast(role === "admin" ? `${user.email} unblocked.` : `${user.email} blocked.`);
       await refreshUsers();
     } catch (err) {
       console.error("[cms] failed to update user", err);
@@ -161,7 +161,7 @@ export default function AccountsPage() {
     }
   };
 
-  const staffCount = users.filter((u) => u.role === "staff").length;
+  const adminCount = users.filter((u) => u.role === "admin").length;
   const pendingCount = users.filter((u) => u.role === "pending").length;
 
   const [editTarget, setEditTarget] = useState<CmsUser | null>(null);
@@ -364,7 +364,7 @@ export default function AccountsPage() {
               </span>
               <span className="text-sm text-[var(--fg-muted)]">{me?.email}</span>
             </div>
-            <div className="mt-3">{roleBadge("staff")}</div>
+            <div className="mt-3">{roleBadge("admin")}</div>
           </div>
         </Container>
         {profileModal}
@@ -384,7 +384,7 @@ export default function AccountsPage() {
             ? {
                 label: "Unblock",
                 icon: <Check className="h-4 w-4" />,
-                onClick: () => void handleSetRole(u, "staff"),
+                onClick: () => void handleSetRole(u, "admin"),
               }
             : {
                 label: "Block",
@@ -406,7 +406,7 @@ export default function AccountsPage() {
     <div className="flex flex-col gap-y-3">
       <Header
         title="Accounts"
-        subtitle="Create staff accounts and manage access"
+        subtitle="Create admin accounts and manage access"
         actions={
           <>
             {myAccountButton}
@@ -509,7 +509,7 @@ export default function AccountsPage() {
         </MobileList>
 
         <div className="px-4 py-3 text-xs text-[var(--fg-muted)] sm:px-6">
-          {users.length} account{users.length === 1 ? "" : "s"} · {staffCount} staff
+          {users.length} account{users.length === 1 ? "" : "s"} · {adminCount} admins
           {pendingCount > 0 ? ` · ${pendingCount} blocked` : ""} · super admin cannot be modified
         </div>
       </Container>
@@ -518,7 +518,7 @@ export default function AccountsPage() {
         open={creating}
         onClose={() => setCreating(false)}
         title="Add Account"
-        description="Creates a staff account that can sign in right away."
+        description="Creates an admin account that can sign in right away."
         footer={
           <>
             <Button variant="secondary" size="small" type="button" onClick={() => setCreating(false)} disabled={creatingBusy}>
@@ -548,7 +548,7 @@ export default function AccountsPage() {
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="staff@example.com"
+              placeholder="admin@example.com"
               required
               autoComplete="off"
             />

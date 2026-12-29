@@ -231,7 +231,7 @@ When moving off the testing phase:
 > **IMPORTANT (first login on a fresh database):** the first account that
 > signs in and exchanges a session becomes `super_admin`; everyone after is
 > `pending`. On a brand-new DB, make sure **you** are the first person to log
-> in, then promote staff from Accounts. Anyone who logs in before you will
+> in, then promote admins from Accounts. Anyone who logs in before you will
 > still be `pending`, but don't leave the window open unnecessarily.
 
 ---
@@ -239,7 +239,7 @@ When moving off the testing phase:
 ## 7. Security notes
 
 - Auth: HMAC-signed bearer tokens (`src/lib/auth.ts`) checked against live
-  Neon sessions; roles enforced per endpoint (`staff` vs `super_admin`).
+  Neon sessions; roles enforced per endpoint (`admin` vs `super_admin`).
 - Rate limiting: Postgres-backed atomic upsert (`rate_limits` table), shared
   across requests. IP comes from Cloudflare's `cf-connecting-ip` header,
   falling back to the right-most `x-forwarded-for` entry. Per-link PIN

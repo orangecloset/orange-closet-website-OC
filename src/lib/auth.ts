@@ -53,7 +53,7 @@ async function fetchAuthUser(
       select u.role
       from neon_auth.session s
       join users u on u.id = ${userId}
-      where s.id = ${sessionId} and s."expiresAt" > now() and u.role in ('super_admin', 'staff')
+      where s.id = ${sessionId} and s."expiresAt" > now() and u.role in ('super_admin', 'admin')
       limit 1
     `);
     const row = result.rows[0] as { role: string } | undefined;

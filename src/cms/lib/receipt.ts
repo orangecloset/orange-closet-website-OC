@@ -231,7 +231,7 @@ export function buildReceiptHtml({ storeName, logoUrl, sale, productContent }: R
       </div>
       <div class="sig">
         <div class="sig-line"></div>
-        <div class="sig-label">Received by (Admin/Staff)</div>
+        <div class="sig-label">Received by (Admin)</div>
       </div>
     </div>
 

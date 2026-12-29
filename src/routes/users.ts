@@ -83,10 +83,10 @@ app.post("/", async (c) => {
     const db = getDb(c.env);
     await db
       .insert(schema.users)
-      .values({ id: userId, email, name, role: "staff" })
-      .onConflictDoUpdate({ target: schema.users.id, set: { email, name, role: "staff" } });
+      .values({ id: userId, email, name, role: "admin" })
+      .onConflictDoUpdate({ target: schema.users.id, set: { email, name, role: "admin" } });
 
-    return c.json({ ok: true, user: { id: userId, email, name, role: "staff" } });
+    return c.json({ ok: true, user: { id: userId, email, name, role: "admin" } });
   } catch (err) {
     console.error("[api/users]", err);
     return c.json({ error: "Internal server error" }, 500);
@@ -101,10 +101,10 @@ app.patch("/:id", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
 
-  const isAdmin = authUser.role === "super_admin";
+  const isSuperAdmin = authUser.role === "super_admin";
   const isSelf = authUser.id === id;
 
-  const SETTABLE_ROLES = new Set(["staff", "pending"]);
+  const SETTABLE_ROLES = new Set(["admin", "pending"]);
 
   try {
     const body = await c.req.json<{ role?: string; name?: string; email?: string }>();
@@ -116,12 +116,12 @@ app.patch("/:id", async (c) => {
     }
 
     if (wantsRole) {
-      if (!isAdmin) return c.json({ error: "Unauthorized" }, 401);
+      if (!isSuperAdmin) return c.json({ error: "Unauthorized" }, 401);
       if (!SETTABLE_ROLES.has(body.role!)) return c.json({ error: "Invalid role" }, 400);
       if (isSelf) return c.json({ error: "You cannot change your own role." }, 400);
     }
 
-    if ((wantsName || wantsEmail) && !isAdmin && !isSelf) {
+    if ((wantsName || wantsEmail) && !isSuperAdmin && !isSelf) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     if (wantsEmail) {
@@ -175,8 +175,8 @@ app.delete("/:id", async (c) => {
   const authUser = await getAuthUser(c.env, c.req.header("authorization"));
   if (!authUser) return c.json({ error: "Unauthorized" }, 401);
 
-  const isAdmin = authUser.role === "super_admin";
-  if (!isAdmin) return c.json({ error: "Unauthorized" }, 401);
+  const isSuperAdmin = authUser.role === "super_admin";
+  if (!isSuperAdmin) return c.json({ error: "Unauthorized" }, 401);
   if (authUser.id === id) {
     return c.json({ error: "You cannot delete your own account." }, 400);
   }

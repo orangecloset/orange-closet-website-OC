@@ -18,9 +18,9 @@ applyBranding();
 function CatalogManifest() {
   const { pathname, search } = useLocation();
   const hasShareToken = search.includes("t=");
-  const isStaffCatalog = pathname.startsWith("/catalog/") && !hasShareToken;
+  const isPrivateCatalog = pathname.startsWith("/catalog/") && !hasShareToken;
   const isAdmin = pathname.startsWith("/cms-admin");
-  const shouldInject = isStaffCatalog || isAdmin;
+  const shouldInject = isPrivateCatalog || isAdmin;
 
   useEffect(() => {
     if (!shouldInject) return;

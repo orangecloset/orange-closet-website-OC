@@ -423,7 +423,7 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  setUserRole: (id: string, role: "staff" | "pending") =>
+  setUserRole: (id: string, role: "admin" | "pending") =>
     request<{ ok: true }>(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ role }),

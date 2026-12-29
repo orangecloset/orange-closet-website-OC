@@ -125,14 +125,14 @@ app.post("/session", async (c) => {
       .values({
         id: user.id,
         email: user.email.toLowerCase(),
-        name: user.name ?? user.email.split("@")[0] ?? "Staff",
+        name: user.name ?? user.email.split("@")[0] ?? "Admin",
         role: isFirstUser ? "super_admin" : "pending",
       })
       .onConflictDoUpdate({
         target: schema.users.id,
         set: {
           email: user.email.toLowerCase(),
-          name: user.name ?? user.email.split("@")[0] ?? "Staff",
+          name: user.name ?? user.email.split("@")[0] ?? "Admin",
         },
       });
 
