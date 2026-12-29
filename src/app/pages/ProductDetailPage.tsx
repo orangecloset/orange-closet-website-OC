@@ -1381,7 +1381,7 @@ export default function ProductDetailPage() {
                       thumbRefs.current[i] = el;
                     }}
                     onClick={() => setImageIndex(i)}
-                    className={`relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-colors ${
+                    className={`group relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-colors ${
                       i === imageIndex
                         ? "border-black"
                         : "border-transparent hover:border-gray-300"
@@ -1392,9 +1392,7 @@ export default function ProductDetailPage() {
                       key={src}
                       src={src}
                       alt={`${product.name} - ${color.name} view ${i + 1}`}
-                      className={`w-full h-full object-cover transition-opacity ${
-                        i === imageIndex ? "opacity-100" : "opacity-60 hover:opacity-100"
-                      }`}
+                      className="w-full h-full object-cover"
                       eager={i < 2}
                       onError={handleImageError}
                       onLoad={(loadedSrc) =>
@@ -1405,10 +1403,11 @@ export default function ProductDetailPage() {
                     />
                     {!loadedThumbnailSources.includes(src) && (
                       <span
-                        className={`skeleton-shimmer absolute inset-0 ${
-                          i === imageIndex ? "opacity-100" : "opacity-60"
-                        }`}
+                        className="skeleton-shimmer absolute inset-0"
                       />
+                    )}
+                    {loadedThumbnailSources.includes(src) && i !== imageIndex && (
+                      <span className="pointer-events-none absolute inset-0 bg-white/40 transition-colors group-hover:bg-white/0" />
                     )}
                   </button>
                 ))}
