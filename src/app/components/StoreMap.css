@@ -1,0 +1,10 @@
+.store-map .maplibregl-ctrl-group {
+  overflow: hidden;
+  border: 1px solid #111;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.store-map .maplibregl-ctrl-group button {
+  border-radius: 0;
+}
