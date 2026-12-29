@@ -190,14 +190,25 @@ export default function ProductCard({ product, variant = "full", preferColor }: 
   }, [preferColor, product.id]);
 
   const color = displayColor(product, selectedColor ?? preferColor);
-  const productTo = selectedColor
-    ? `/products/${product.id}?color=${encodeURIComponent(selectedColor)}`
+  const navigationColor = selectedColor ?? preferColor;
+  const productTo = navigationColor
+    ? `/products/${product.id}?color=${encodeURIComponent(navigationColor)}`
     : `/products/${product.id}`;
 
   return (
     <Link
       to={productTo}
-      state={{ productPreviewImages: color.images.slice(0, 2) }}
+      state={{
+        productPreviewImages: color.images.slice(0, 2),
+        productPreview: {
+          id: product.id,
+          name: product.name,
+          color: color.name,
+          type: product.type,
+          category: product.category,
+          categoryLabel: product.categoryLabel,
+        },
+      }}
       className="block group"
     >
       <CardMedia product={product} variant={variant} color={color} />

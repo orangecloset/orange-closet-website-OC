@@ -19,6 +19,42 @@ import type {
 } from "react";
 
 const MAX_LIGHTBOX_ZOOM = 2;
+const PRODUCT_CACHE_FRESH_MS = 30 * 1000;
+const PRODUCT_CACHE_TTL_MS = 5 * 60 * 1000;
+const PRODUCT_CACHE_MAX_ENTRIES = 40;
+
+type CachedProduct = {
+  product: Product;
+  cachedAt: number;
+};
+
+const productDetailCache = new Map<string, CachedProduct>();
+
+function getProductCacheKey(productId: string, token: string | null): string {
+  return `${token ?? ""}\u0000${productId}`;
+}
+
+function getCachedProduct(key: string): CachedProduct | undefined {
+  const cached = productDetailCache.get(key);
+  if (!cached) return undefined;
+  if (Date.now() - cached.cachedAt > PRODUCT_CACHE_TTL_MS) {
+    productDetailCache.delete(key);
+    return undefined;
+  }
+  productDetailCache.delete(key);
+  productDetailCache.set(key, cached);
+  return cached;
+}
+
+function cacheProduct(key: string, product: Product): void {
+  productDetailCache.delete(key);
+  productDetailCache.set(key, { product, cachedAt: Date.now() });
+  while (productDetailCache.size > PRODUCT_CACHE_MAX_ENTRIES) {
+    const oldestKey = productDetailCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    productDetailCache.delete(oldestKey);
+  }
+}
 
 function GalleryImage({
   src,
@@ -77,25 +113,94 @@ function getPreviewImages(state: unknown): string[] {
     : [];
 }
 
+type ProductDetailPreview = {
+  id: string;
+  name: string;
+  color: string;
+  type: string;
+  category: string;
+  categoryLabel: string;
+};
+
+function getProductPreview(state: unknown, productId?: string): ProductDetailPreview | null {
+  if (!state || typeof state !== "object" || !("productPreview" in state)) return null;
+  const preview = state.productPreview;
+  if (!preview || typeof preview !== "object") return null;
+  if (
+    !("id" in preview) ||
+    !("name" in preview) ||
+    !("color" in preview) ||
+    !("type" in preview) ||
+    !("category" in preview) ||
+    !("categoryLabel" in preview)
+  ) {
+    return null;
+  }
+  if (
+    typeof preview.id !== "string" ||
+    preview.id !== productId ||
+    typeof preview.name !== "string" ||
+    typeof preview.color !== "string" ||
+    typeof preview.type !== "string" ||
+    typeof preview.category !== "string" ||
+    typeof preview.categoryLabel !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: preview.id,
+    name: preview.name,
+    color: preview.color,
+    type: preview.type,
+    category: preview.category,
+    categoryLabel: preview.categoryLabel,
+  };
+}
+
 function DetailSkeleton({
   images = [],
   isCustomer,
+  showShareButton,
+  preview,
 }: {
   images?: string[];
   isCustomer: boolean;
+  showShareButton: boolean;
+  preview?: ProductDetailPreview & { typeLabel: string; typeRoute: string };
 }) {
   const bar = "skeleton-shimmer";
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6" aria-label="Loading product">
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-14">
         <div className="w-full shrink-0 lg:sticky lg:w-[55%] lg:pt-4 lg:self-start">
-          <div className="mb-4 flex h-4 items-center gap-2 sm:mb-6">
-            <span className={`${bar} h-3 w-9`} />
-            <span className={`${bar} h-3 w-2`} />
-            <span className={`${bar} h-3 w-16`} />
-            <span className={`${bar} h-3 w-2`} />
-            <span className={`${bar} h-3 w-24`} />
-          </div>
+          {preview ? (
+            <nav className="mb-4 flex flex-wrap items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-500 sm:mb-6">
+              <Link to="/" className="hover:text-black transition-colors">Home</Link>
+              <span>/</span>
+              <Link to={preview.typeRoute} className="hover:text-black transition-colors">
+                {preview.typeLabel}
+              </Link>
+              <span>/</span>
+              <span className="text-gray-400 sm:hidden">…</span>
+              <span className="sm:hidden">/</span>
+              <Link
+                to={`${preview.typeRoute}/${preview.category}`}
+                className="hidden sm:inline hover:text-black transition-colors"
+              >
+                {preview.categoryLabel}
+              </Link>
+              <span className="hidden sm:inline">/</span>
+              <span className="text-gray-900">{preview.name}</span>
+            </nav>
+          ) : (
+            <div className="mb-4 flex h-4 items-center gap-2 sm:mb-6">
+              <span className={`${bar} h-3 w-9`} />
+              <span className={`${bar} h-3 w-2`} />
+              <span className={`${bar} h-3 w-16`} />
+              <span className={`${bar} h-3 w-2`} />
+              <span className={`${bar} h-3 w-24`} />
+            </div>
+          )}
           <div className="flex flex-col gap-3 lg:flex-row">
             <div className="order-2 flex shrink-0 gap-2 overflow-hidden lg:order-1 lg:w-20 lg:flex-col">
               {Array.from({ length: Math.max(images.length, 5) }, (_, index) =>
@@ -139,14 +244,28 @@ function DetailSkeleton({
                 <span className={`${bar} h-4 w-16`} />
               </div>
               <span className={`${bar} mt-1 block h-3 w-24`} />
-              <span className={`${bar} mt-2 block h-6 w-4/5 sm:h-7`} />
-              <span className={`${bar} mt-1 block h-6 w-3/5 sm:h-7`} />
+              {preview ? (
+                <h1 className="mt-2 line-clamp-2 text-xl font-semibold leading-snug sm:text-2xl">
+                  {preview.name} - {preview.color}
+                </h1>
+              ) : (
+                <>
+                  <span className={`${bar} mt-2 block h-6 w-4/5 sm:h-7`} />
+                  <span className={`${bar} mt-1 block h-6 w-3/5 sm:h-7`} />
+                </>
+              )}
               <span className={`${bar} mt-3 block h-5 w-28`} />
             </div>
-            <span className={`${bar} mt-1 h-6 w-6 shrink-0`} />
+            {showShareButton && <span className={`${bar} mt-1 h-6 w-6 shrink-0`} />}
           </div>
           <div className="mt-5 border-t border-gray-200 pt-5">
-            <span className={`${bar} mb-3 block h-3 w-36`} />
+            {preview ? (
+              <p className="mb-3 text-xs uppercase tracking-widest text-gray-500">
+                Colour: <span className="text-black">{preview.color}</span>
+              </p>
+            ) : (
+              <span className={`${bar} mb-3 block h-3 w-36`} />
+            )}
             <div className="flex gap-2">
               {Array.from({ length: 4 }, (_, index) => (
                 <span key={index} className={`${bar} h-8 w-8 rounded-full`} />
@@ -252,6 +371,23 @@ export default function ProductDetailPage() {
   const colorParam = searchParams.get("color");
   const previewImages = useMemo(() => getPreviewImages(location.state), [location.state]);
   const previewImagesKey = previewImages.join("\u0000");
+  const productPreview = useMemo(
+    () => getProductPreview(location.state, productId),
+    [location.state, productId]
+  );
+  const previewTypeInfo = productPreview
+    ? types.find((type) => type.slug === productPreview.type)
+    : undefined;
+  const previewDetails = productPreview
+    ? {
+        ...productPreview,
+        typeLabel:
+          previewTypeInfo?.label ??
+          TYPE_LABELS[productPreview.type as keyof typeof TYPE_LABELS] ??
+          productPreview.type,
+        typeRoute: previewTypeInfo?.route || `/${productPreview.type}`,
+      }
+    : undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -283,17 +419,25 @@ export default function ProductDetailPage() {
       setProductLoading(false);
       return;
     }
-    const controller = new AbortController();
-    setProduct(null);
-    setProductLoading(true);
+    const tokenAtRequest = getCatalogToken();
+    const cacheKey = getProductCacheKey(productId, tokenAtRequest);
+    const cached = getCachedProduct(cacheKey);
+    setProduct(cached?.product ?? null);
+    setProductLoading(!cached);
     setInitialImagesReady(false);
     setLoadedThumbnailSources([]);
+    if (cached && Date.now() - cached.cachedAt <= PRODUCT_CACHE_FRESH_MS) return;
+
+    const controller = new AbortController();
     fetchProduct(productId, controller.signal)
-      .then(setProduct)
+      .then((fetchedProduct) => {
+        cacheProduct(cacheKey, fetchedProduct);
+        setProduct(fetchedProduct);
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         console.error("[catalog] failed to load product", error);
-        setProduct(null);
+        if (!cached || getCatalogToken() !== tokenAtRequest) setProduct(null);
       })
       .finally(() => {
         if (!controller.signal.aborted) setProductLoading(false);
@@ -1128,6 +1272,8 @@ export default function ProductDetailPage() {
         <DetailSkeleton
           images={previewImagesReady ? previewImages : []}
           isCustomer={isCustomer}
+          showShareButton={!isCustomer && settings.showShareButton}
+          preview={previewDetails}
         />
       );
     }
@@ -1152,6 +1298,8 @@ export default function ProductDetailPage() {
       <DetailSkeleton
         images={previewImagesReady ? previewImages : []}
         isCustomer={isCustomer}
+        showShareButton={!isCustomer && settings.showShareButton}
+        preview={previewDetails}
       />
     );
   }
