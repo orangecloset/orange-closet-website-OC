@@ -22,7 +22,7 @@ import {
 } from "../lib/product-activities.js";
 import type { Env } from "../env.js";
 
-const MAX_PAGE_SIZE = 30;
+const MAX_PAGE_SIZE = 32;
 const MAX_STOCK = 500_000;
 
 function hasInvalidStock(colors: unknown): boolean {

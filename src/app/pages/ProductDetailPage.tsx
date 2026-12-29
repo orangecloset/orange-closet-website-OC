@@ -277,7 +277,10 @@ function DetailSkeleton({
             )}
             <div className="flex gap-2">
               {Array.from({ length: 4 }, (_, index) => (
-                <span key={index} className={`${bar} h-8 w-8 rounded-full`} />
+                <span
+                  key={index}
+                  className={`${bar} h-8 w-8 rounded-full border border-gray-300 ring-1 ring-gray-300 ring-offset-2`}
+                />
               ))}
             </div>
           </div>
@@ -1378,10 +1381,10 @@ export default function ProductDetailPage() {
                       thumbRefs.current[i] = el;
                     }}
                     onClick={() => setImageIndex(i)}
-                    className={`relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-all ${
+                    className={`relative shrink-0 w-14 lg:w-20 aspect-square bg-gray-100 border overflow-hidden transition-colors ${
                       i === imageIndex
-                        ? "border-black opacity-100"
-                        : "border-transparent opacity-60 hover:opacity-100 hover:border-gray-300"
+                        ? "border-black"
+                        : "border-transparent hover:border-gray-300"
                     }`}
                     aria-label={`View image ${i + 1}`}
                   >
@@ -1389,7 +1392,9 @@ export default function ProductDetailPage() {
                       key={src}
                       src={src}
                       alt={`${product.name} - ${color.name} view ${i + 1}`}
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full object-cover transition-opacity ${
+                        i === imageIndex ? "opacity-100" : "opacity-60 hover:opacity-100"
+                      }`}
                       eager={i < 2}
                       onError={handleImageError}
                       onLoad={(loadedSrc) =>
@@ -1399,7 +1404,11 @@ export default function ProductDetailPage() {
                       }
                     />
                     {!loadedThumbnailSources.includes(src) && (
-                      <span className="skeleton-shimmer absolute inset-0" />
+                      <span
+                        className={`skeleton-shimmer absolute inset-0 ${
+                          i === imageIndex ? "opacity-100" : "opacity-60"
+                        }`}
+                      />
                     )}
                   </button>
                 ))}
