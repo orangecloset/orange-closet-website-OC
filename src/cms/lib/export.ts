@@ -3,6 +3,7 @@ import type { CmsProduct, RecentSale } from "../../data/store-types";
 import type { ProductActivity, StockMovement } from "./api";
 import { api } from "./api";
 import { parsePrice } from "./receipt";
+import { descriptionSections, formatDescriptionSections } from "./activity-format";
 
 export type ExportFormat = "xlsx" | "csv";
 
@@ -1044,6 +1045,10 @@ function activityChangeDetails(activity: ProductActivity): string {
 
 function formatValueForExport(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
+  const sections = descriptionSections(value);
+  if (sections) {
+    return sections.length > 0 ? formatDescriptionSections(sections) : "—";
+  }
   if (Array.isArray(value)) return value.map(formatValueForExport).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);

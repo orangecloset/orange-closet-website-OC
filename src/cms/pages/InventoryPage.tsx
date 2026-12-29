@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Download, Loader2, Search, Boxes } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, History, Loader2, Search, Boxes } from "lucide-react";
 import { api } from "../lib/api";
 import type { StockMovement } from "../lib/api";
 import { useInventoryStats, useStockMovementsPaged } from "../lib/queries";
@@ -235,8 +235,8 @@ export default function InventoryPage() {
                 size="header"
                 onClick={() => navigate("/cms-admin/sales-history", { state: { from: "inventory" } })}
               >
+                <History className="h-4 w-4 shrink-0" />
                 Sales History
-                <ChevronRight className="h-4 w-4 shrink-0" />
               </Button>
             )}
           </>
