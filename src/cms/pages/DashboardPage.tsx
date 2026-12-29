@@ -31,7 +31,7 @@ const STATS_HISTORY_DAYS = 180;
 export default function DashboardPage() {
   const { types, recentSales } = useCms();
   const navigate = useNavigate();
-  const canEditProducts = isAdminOrAbove(getCmsSession()?.role);
+  const canAccessAdmin = isAdminOrAbove(getCmsSession()?.role);
 
   const statsQuery = useDashboardProductStats();
   const recentQuery = useDashboardRecentProducts();
@@ -45,7 +45,7 @@ export default function DashboardPage() {
     to.setDate(to.getDate() + 1);
     return { from: from.toISOString(), to: to.toISOString(), tz };
   }, []);
-  const salesQuery = useDashboardSalesStats(salesParams);
+  const salesQuery = useDashboardSalesStats(salesParams, canAccessAdmin);
 
   const stats = statsQuery.data ?? EMPTY_STATS;
   const recentlyAdded = recentQuery.data?.data ?? [];
@@ -84,8 +84,16 @@ export default function DashboardPage() {
   const openSalesHistory = () =>
     navigate("/cms-admin/sales-history", { state: { from: "dashboard" } });
 
+  const openAllProducts = () => {
+    setPersistedState("products:page", 1);
+    setPersistedState("products:type", "all");
+    setPersistedState("products:category", "all");
+    setPersistedState("products:status", "all");
+    setPersistedState("products:availability", "all");
+    navigate("/cms-admin/products");
+  };
+
   const openSoldOutProducts = () => {
-    // Reset product list filters so the Sold Out availability view is visible.
     setPersistedState("products:page", 1);
     setPersistedState("products:type", "all");
     setPersistedState("products:category", "all");
@@ -100,126 +108,151 @@ export default function DashboardPage() {
         title="Dashboard"
         subtitle="Overview of your store"
         actions={
-          <div
-            role="group"
-            aria-label="Sales date range"
-            className="inline-flex w-full items-center gap-0.5 rounded-md border border-[var(--border-base)] bg-[var(--bg-subtle)] p-0.5 sm:w-auto"
-          >
-            {RANGE_OPTIONS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={range === value}
-                onClick={() => setRange(value)}
-                className={`flex-1 rounded px-2.5 py-1 text-xs font-medium transition-colors sm:flex-none ${
-                  range === value
-                    ? "bg-[var(--bg-base)] text-[var(--fg-base)] shadow-[var(--borders-base)]"
-                    : "text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
-                }`}
-              >
-                {value}D
-              </button>
-            ))}
-          </div>
+          canAccessAdmin ? (
+            <div
+              role="group"
+              aria-label="Sales date range"
+              className="inline-flex w-full items-center gap-0.5 rounded-md border border-[var(--border-base)] bg-[var(--bg-subtle)] p-0.5 sm:w-auto"
+            >
+              {RANGE_OPTIONS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={range === value}
+                  onClick={() => setRange(value)}
+                  className={`flex-1 rounded px-2.5 py-1 text-xs font-medium transition-colors sm:flex-none ${
+                    range === value
+                      ? "bg-[var(--bg-base)] text-[var(--fg-base)] shadow-[var(--borders-base)]"
+                      : "text-[var(--fg-muted)] hover:text-[var(--fg-base)]"
+                  }`}
+                >
+                  {value}D
+                </button>
+              ))}
+            </div>
+          ) : undefined
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard
-          label="Revenue Today"
-          value={salesUnavailable ? "—" : formatPeso(todayPoint?.revenue ?? 0)}
-          hint={
-            salesUnavailable
-              ? undefined
-              : todayPoint && todayPoint.count > 0
-                ? `${todayPoint.count} sale${todayPoint.count === 1 ? "" : "s"} · ${todayPoint.units} unit${todayPoint.units === 1 ? "" : "s"}`
-                : "No sales yet today"
-          }
-        />
-        <StatCard
-          label={`Revenue · Last ${range} Days`}
-          value={salesUnavailable ? "—" : formatPeso(rangeRevenue)}
-          hint={
-            salesUnavailable ? undefined : revenueDelta === null ? (
-              `No sales in previous ${range} days`
-            ) : (
-              <>
-                <span
-                  className={
-                    revenueDelta >= 0
-                      ? "font-medium text-green-600"
-                      : "font-medium text-rose-600"
-                  }
-                >
-                  {revenueDelta >= 0 ? "▲" : "▼"} {Math.abs(revenueDelta).toFixed(1)}%
-                </span>{" "}
-                vs previous {range} days
-              </>
-            )
-          }
-        />
-        <StatCard
-          label={`Sales · Last ${range} Days`}
-          value={salesUnavailable ? "—" : rangeSales}
-          hint={
-            salesUnavailable
-              ? undefined
-              : `${rangeUnits} unit${rangeUnits === 1 ? "" : "s"} sold`
-          }
-        />
-        <StatCard
-          label={`Avg. Sale · Last ${range} Days`}
-          value={salesUnavailable ? "—" : formatPeso(avgSale)}
-          hint={
-            salesUnavailable
-              ? undefined
-              : `across ${rangeSales} sale${rangeSales === 1 ? "" : "s"}`
-          }
-        />
-      </div>
+      {canAccessAdmin ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <StatCard
+              label="Revenue Today"
+              value={salesUnavailable ? "—" : formatPeso(todayPoint?.revenue ?? 0)}
+              hint={
+                salesUnavailable
+                  ? undefined
+                  : todayPoint && todayPoint.count > 0
+                    ? `${todayPoint.count} sale${todayPoint.count === 1 ? "" : "s"} · ${todayPoint.units} unit${todayPoint.units === 1 ? "" : "s"}`
+                    : "No sales yet today"
+              }
+            />
+            <StatCard
+              label={`Revenue · Last ${range} Days`}
+              value={salesUnavailable ? "—" : formatPeso(rangeRevenue)}
+              hint={
+                salesUnavailable ? undefined : revenueDelta === null ? (
+                  `No sales in previous ${range} days`
+                ) : (
+                  <>
+                    <span
+                      className={
+                        revenueDelta >= 0
+                          ? "font-medium text-green-600"
+                          : "font-medium text-rose-600"
+                      }
+                    >
+                      {revenueDelta >= 0 ? "▲" : "▼"} {Math.abs(revenueDelta).toFixed(1)}%
+                    </span>{" "}
+                    vs previous {range} days
+                  </>
+                )
+              }
+            />
+            <StatCard
+              label={`Sales · Last ${range} Days`}
+              value={salesUnavailable ? "—" : rangeSales}
+              hint={
+                salesUnavailable
+                  ? undefined
+                  : `${rangeUnits} unit${rangeUnits === 1 ? "" : "s"} sold`
+              }
+            />
+            <StatCard
+              label={`Avg. Sale · Last ${range} Days`}
+              value={salesUnavailable ? "—" : formatPeso(avgSale)}
+              hint={
+                salesUnavailable
+                  ? undefined
+                  : `across ${rangeSales} sale${rangeSales === 1 ? "" : "s"}`
+              }
+            />
+          </div>
 
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg bg-[var(--bg-base)] px-4 py-3 text-[13px] text-[var(--fg-muted)] shadow-[var(--elevation-card-rest)] sm:px-6">
-        <span><b className="font-medium text-[var(--fg-base)]">{stats.total}</b> products</span>
-        <span><b className="font-medium text-[var(--fg-base)]">{stats.active}</b> active</span>
-        <span><b className="font-medium text-[var(--fg-base)]">{stats.draft}</b> draft</span>
-        <button
-          type="button"
-          onClick={openSoldOutProducts}
-          className="underline decoration-dashed underline-offset-2 transition-colors hover:text-[var(--fg-base)]"
-        >
-          <b className="font-medium text-[var(--fg-base)]">{stats.soldOut}</b> sold out →
-        </button>
-        <span><b className="font-medium text-[var(--fg-base)]">{stats.addedThisWeek}</b> added this week</span>
-      </div>
-
-      <div className="w-full rounded-lg bg-[var(--bg-base)] shadow-[var(--elevation-card-rest)]">
-        <Header
-          title="Sales"
-          subtitle={`Revenue · last ${range} days`}
-          actions={
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg bg-[var(--bg-base)] px-4 py-3 text-[13px] text-[var(--fg-muted)] shadow-[var(--elevation-card-rest)] sm:px-6">
+            <span><b className="font-medium text-[var(--fg-base)]">{stats.total}</b> products</span>
+            <span><b className="font-medium text-[var(--fg-base)]">{stats.active}</b> active</span>
+            <span><b className="font-medium text-[var(--fg-base)]">{stats.draft}</b> draft</span>
             <button
               type="button"
-              onClick={openSalesHistory}
-              className="text-xs text-[var(--fg-muted)] transition-colors hover:text-[var(--fg-base)]"
+              onClick={openSoldOutProducts}
+              className="underline decoration-dashed underline-offset-2 transition-colors hover:text-[var(--fg-base)]"
             >
-              View Sales History →
+              <b className="font-medium text-[var(--fg-base)]">{stats.soldOut}</b> sold out →
             </button>
-          }
-        />
-        <div className="px-2 pb-3 sm:px-4">
-          {loadingSales ? (
-            <div className="flex h-[280px] items-center justify-center">
-              <Loader2 className="h-5 w-5 animate-spin text-[var(--fg-muted)]" />
+            <span><b className="font-medium text-[var(--fg-base)]">{stats.addedThisWeek}</b> added this week</span>
+          </div>
+
+          <div className="w-full rounded-lg bg-[var(--bg-base)] shadow-[var(--elevation-card-rest)]">
+            <Header
+              title="Sales"
+              subtitle={`Revenue · last ${range} days`}
+              actions={
+                <button
+                  type="button"
+                  onClick={openSalesHistory}
+                  className="text-xs text-[var(--fg-muted)] transition-colors hover:text-[var(--fg-base)]"
+                >
+                  View Sales History →
+                </button>
+              }
+            />
+            <div className="px-2 pb-3 sm:px-4">
+              {loadingSales ? (
+                <div className="flex h-[280px] items-center justify-center">
+                  <Loader2 className="h-5 w-5 animate-spin text-[var(--fg-muted)]" />
+                </div>
+              ) : salesError ? (
+                <div className="flex h-[280px] items-center justify-center px-4 text-center text-sm text-[var(--fg-muted)]">
+                  {salesError}
+                </div>
+              ) : (
+                <SalesLineChart data={chartData} />
+              )}
             </div>
-          ) : salesError ? (
-            <div className="flex h-[280px] items-center justify-center px-4 text-center text-sm text-[var(--fg-muted)]">
-              {salesError}
-            </div>
-          ) : (
-            <SalesLineChart data={chartData} />
-          )}
+          </div>
+        </>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <StatCard
+            label="Total Products"
+            value={loadingStats ? "—" : stats.total}
+          />
+          <StatCard
+            label="Added This Week"
+            value={loadingStats ? "—" : stats.addedThisWeek}
+          />
+          <StatCard
+            label="Active"
+            value={loadingStats ? "—" : stats.active}
+          />
+          <StatCard
+            label="Draft"
+            value={loadingStats ? "—" : stats.draft}
+          />
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-start">
         <Container className="w-full">
@@ -227,12 +260,13 @@ export default function DashboardPage() {
             title="Recently Added"
             subtitle="Latest additions to the catalog"
             actions={
-              <Link
-                to="/cms-admin/products"
+              <button
+                type="button"
+                onClick={openAllProducts}
                 className="text-xs text-[var(--fg-muted)] transition-colors hover:text-[var(--fg-base)]"
               >
                 View all →
-              </Link>
+              </button>
             }
           />
           {loadingRecent ? (
@@ -244,23 +278,42 @@ export default function DashboardPage() {
               {recentlyAdded.length === 0 && (
                 <p className="px-4 py-4 text-sm text-[var(--fg-muted)] sm:px-6">No products yet.</p>
               )}
-              {recentlyAdded.map((p) => (
-                <Link
-                  key={p.id}
-                  to={canEditProducts ? `/cms-admin/products/${p.id}/edit` : "/cms-admin/products"}
-                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
-                >
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full bg-green-400"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm text-[var(--fg-base)]">{p.name}</p>
-                    <p className="text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {timeAgo(p.createdAt)}</p>
-                  </div>
-                  <span className="text-sm text-[var(--fg-base)]">{p.price}</span>
-                </Link>
-              ))}
+              {recentlyAdded.map((p) =>
+                canAccessAdmin ? (
+                  <Link
+                    key={p.id}
+                    to={`/cms-admin/products/${p.id}/edit`}
+                    className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full bg-green-400"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-[var(--fg-base)]">{p.name}</p>
+                      <p className="text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {timeAgo(p.createdAt)}</p>
+                    </div>
+                    <span className="text-sm text-[var(--fg-base)]">{p.price}</span>
+                  </Link>
+                ) : (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={openAllProducts}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full bg-green-400"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-[var(--fg-base)]">{p.name}</p>
+                      <p className="text-xs text-[var(--fg-muted)]">{typeLabel(p.type)} · {timeAgo(p.createdAt)}</p>
+                    </div>
+                    <span className="text-sm text-[var(--fg-base)]">{p.price}</span>
+                  </button>
+                )
+              )}
             </div>
           )}
         </Container>

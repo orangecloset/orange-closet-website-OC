@@ -19,7 +19,7 @@ import { api, type CmsUser } from "../lib/api";
 
 const CACHE_TTL_MS = 60_000;
 const accountsCache = { data: null as CmsUser[] | null, ts: 0 };
-import { getCmsSession, isSuperAdminRole, updateStoredUser } from "../store/auth";
+import { getCmsSession, isAdminOrAbove, isSuperAdminRole, updateStoredUser } from "../store/auth";
 import { formatDate } from "../lib/utils";
 
 function invalidateAccountsCache() {
@@ -59,9 +59,11 @@ function roleBadge(role: string, blocked = false) {
 export default function AccountsPage() {
   const { showToast } = useToast();
   const me = getCmsSession()?.user ?? null;
+  const canManageAccounts = isAdminOrAbove(me?.role);
   const isSuperAdmin = isSuperAdminRole(me?.role);
 
-  const accountsValid = accountsCache.data && Date.now() - accountsCache.ts < CACHE_TTL_MS;
+  const accountsValid =
+    canManageAccounts && accountsCache.data && Date.now() - accountsCache.ts < CACHE_TTL_MS;
 
   const [users, setUsers] = useState<CmsUser[]>(accountsValid ? accountsCache.data! : []);
   const [loading, setLoading] = useState(!accountsValid);
@@ -80,6 +82,18 @@ export default function AccountsPage() {
 
   const loadUsers = useCallback(
     async (force = false) => {
+      if (!canManageAccounts) {
+        try {
+          const self = await api.getMyAccount();
+          setUsers([self]);
+        } catch (err) {
+          console.error("[cms] failed to load account", err);
+          showToast("Couldn't load your account. (ACC_01)");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
       const now = Date.now();
       if (!force && accountsCache.data && now - accountsCache.ts < CACHE_TTL_MS) {
         setUsers(accountsCache.data);
@@ -98,7 +112,7 @@ export default function AccountsPage() {
         setLoading(false);
       }
     },
-    [showToast]
+    [canManageAccounts, showToast]
   );
 
   useEffect(() => {
@@ -243,6 +257,15 @@ export default function AccountsPage() {
   );
 
   const renderActions = (u: CmsUser) => {
+    if (!canManageAccounts) {
+      return (
+        <ActionMenu
+          items={[
+            { label: "Edit", icon: <Pencil className="h-4 w-4" />, onClick: () => setProfileOpen(true) },
+          ]}
+        />
+      );
+    }
     if (busyId === u.id) {
       return <Loader2 className="h-4 w-4 animate-spin text-[var(--fg-muted)]" />;
     }
@@ -278,16 +301,27 @@ export default function AccountsPage() {
   return (
     <div className="flex flex-col gap-y-3">
       <Header
-        title="Accounts"
-        subtitle="Create admin accounts and manage access"
+        title={canManageAccounts ? "Accounts" : "My Account"}
+        subtitle={
+          canManageAccounts
+            ? "Create admin accounts and manage access"
+            : "View and update your account details"
+        }
         actions={
-          <>
-            {myAccountButton}
-            <Button variant="primary" size="header" onClick={openCreate}>
-              <Plus className="h-4 w-4" />
-              Add Account
+          canManageAccounts ? (
+            <>
+              {myAccountButton}
+              <Button variant="primary" size="header" onClick={openCreate}>
+                <Plus className="h-4 w-4" />
+                Add Account
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" size="header" onClick={() => setProfileOpen(true)}>
+              <Pencil className="h-4 w-4" />
+              Edit Account
             </Button>
-          </>
+          )
         }
       />
 
@@ -381,10 +415,12 @@ export default function AccountsPage() {
           })}
         </MobileList>
 
-        <div className="px-4 py-3 text-xs text-[var(--fg-muted)] sm:px-6">
-          {users.length} account{users.length === 1 ? "" : "s"} · {adminCount} admin{adminCount === 1 ? "" : "s"} · {staffCount} staff
-          {blockedCount > 0 ? ` · ${blockedCount} blocked` : ""} · super admin cannot be modified
-        </div>
+        {canManageAccounts && (
+          <div className="px-4 py-3 text-xs text-[var(--fg-muted)] sm:px-6">
+            {users.length} account{users.length === 1 ? "" : "s"} · {adminCount} admin{adminCount === 1 ? "" : "s"} · {staffCount} staff
+            {blockedCount > 0 ? ` · ${blockedCount} blocked` : ""} · super admin cannot be modified
+          </div>
+        )}
       </Container>
 
       <Modal

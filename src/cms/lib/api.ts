@@ -411,6 +411,9 @@ export const api = {
   listUsers: () =>
     request<CmsUser[]>("/api/users"),
 
+  getMyAccount: () =>
+    request<CmsUser>("/api/account/me"),
+
   updateOwnProfile: (input: { name?: string; email?: string }) =>
     request<{ ok: true }>("/api/account/profile", {
       method: "PATCH",

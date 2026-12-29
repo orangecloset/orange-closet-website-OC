@@ -157,11 +157,12 @@ export function useDashboardRecentProducts() {
   });
 }
 
-export function useDashboardSalesStats(params: SalesStatsParams) {
+export function useDashboardSalesStats(params: SalesStatsParams, enabled = true) {
   return useQuery({
     queryKey: dashboardKeys.sales(params),
     queryFn: () => api.getSalesStats(params),
     staleTime: DASHBOARD_STALE_MS,
+    enabled,
   });
 }
 

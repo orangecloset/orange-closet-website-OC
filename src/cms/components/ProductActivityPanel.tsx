@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, History, Loader2, Search } from "lucide-react";
 import type { ProductActivity, ProductActivityChange } from "../lib/api";
 import { useProductActivitiesPaged } from "../lib/queries";
 import { toDateRange } from "../lib/date-range";
@@ -439,6 +439,7 @@ export function ProductActivityPanel({
             ) : activities.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">
+                  <History className="mx-auto mb-2 h-6 w-6" />
                   No product activity recorded yet.
                 </td>
               </tr>
@@ -498,6 +499,7 @@ export function ProductActivityPanel({
         )}
         {!query.isPending && !query.isError && activities.length === 0 && (
           <div className="px-4 py-12 text-center text-sm text-[var(--fg-muted)]">
+            <History className="mx-auto mb-2 h-6 w-6" />
             No product activity recorded yet.
           </div>
         )}

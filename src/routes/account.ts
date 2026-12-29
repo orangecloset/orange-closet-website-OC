@@ -173,6 +173,31 @@ app.post("/session", async (c) => {
   }
 });
 
+app.get("/me", async (c) => {
+  const authUser = await getAuthUser(c.env, c.req.header("authorization"));
+  if (!authUser) return c.json({ error: "Unauthorized" }, 401);
+
+  try {
+    const [row] = await getDb(c.env)
+      .select({
+        id: schema.users.id,
+        email: schema.users.email,
+        name: schema.users.name,
+        role: schema.users.role,
+        blocked: schema.users.blocked,
+        createdAt: schema.users.createdAt,
+      })
+      .from(schema.users)
+      .where(eq(schema.users.id, authUser.id));
+
+    if (!row) return c.json({ error: "Account not found" }, 404);
+    return c.json({ ...row, createdAt: row.createdAt.toISOString() });
+  } catch (err) {
+    console.error("[api/account/me]", err);
+    return c.json({ error: "Internal server error" }, 500);
+  }
+});
+
 app.patch("/profile", async (c) => {
   const rl = await rateLimit(c.env, c.req.raw.headers, {
     key: "profile",

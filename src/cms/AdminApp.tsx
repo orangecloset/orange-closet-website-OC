@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, Link, useNavigate, useLocation } from "react-router-dom";
 import { LayoutDashboard, Package, Home, Tags, Settings, LogOut, Store, Menu, X, Info, ShoppingBag, Users, Boxes, User } from "lucide-react";
 import { isAuthenticated, logout, getCmsSession, isAdminOrAbove } from "./store/auth";
-import { ProfileModal } from "./components/ProfileModal";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queries";
 import { CmsProvider } from "./store/cmsStore";
@@ -57,6 +56,7 @@ function RequireAdmin({ children }: { children: React.ReactNode }) {
 
 const SETTINGS_ITEM = { label: "Settings", to: "/cms-admin/settings", icon: Settings, end: false };
 const ACCOUNTS_ITEM = { label: "Accounts", to: "/cms-admin/accounts", icon: Users, end: false };
+const MY_ACCOUNT_ITEM = { label: "My Account", to: "/cms-admin/accounts", icon: User, end: false };
 
 const NAV_TITLES: Record<string, string> = {
   "/cms-admin": "Dashboard",
@@ -216,8 +216,6 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [, setProfileTick] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
   useCmsScrollRestoration(mainRef);
   const me = getCmsSession()?.user ?? null;
@@ -231,7 +229,10 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
     navigate("/cms-admin", { replace: true });
   };
 
-  const currentTitle = NAV_TITLES[location.pathname] ?? "Products";
+  const currentTitle =
+    !canAccessAdmin && location.pathname === "/cms-admin/accounts"
+      ? "My Account"
+      : (NAV_TITLES[location.pathname] ?? "Products");
 
   useEffect(() => {
     document.title = `${currentTitle} · ${settings.storeName || "Store"} CMS`;
@@ -349,23 +350,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
           ) : (
             <div className="mt-auto flex flex-col gap-0.5">
               <SidebarSectionTitle label="Account" collapsed={navCollapsed} />
-              <button
-                type="button"
-                onClick={() => setProfileOpen(true)}
-                className="flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-[13px] text-[var(--fg-subtle)] transition-colors hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--fg-base)] md:py-1.5"
-              >
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                  <User className="h-4 w-4" />
-                </span>
-                <span
-                  className={cn(
-                    "overflow-hidden whitespace-nowrap transition-all duration-200",
-                    navCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
-                  )}
-                >
-                  My Account
-                </span>
-              </button>
+              <SidebarNavItem item={MY_ACCOUNT_ITEM} collapsed={navCollapsed} />
             </div>
           )}
         </nav>
@@ -429,16 +414,11 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
             <Route path="categories" element={<RequireAdmin><TypesPage /></RequireAdmin>} />
             <Route path="settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
             <Route path="legal/:slug/edit" element={<RequireAdmin><LegalEditorPage /></RequireAdmin>} />
-            <Route path="accounts" element={<RequireAdmin><AccountsPage /></RequireAdmin>} />
+            <Route path="accounts" element={<AccountsPage />} />
           </Routes>
         </main>
       </div>
     </div>
-    <ProfileModal
-      open={profileOpen}
-      onClose={() => setProfileOpen(false)}
-      onSaved={() => setProfileTick((n) => n + 1)}
-    />
     </ToastProvider>
   );
 }

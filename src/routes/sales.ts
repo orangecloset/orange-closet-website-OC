@@ -130,6 +130,9 @@ app.get("/stats", async (c) => {
   if (!authUser) {
     return c.json({ error: "Unauthorized" }, 401);
   }
+  if (!isAdminOrAbove(authUser)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
 
   const from = new Date(c.req.query("from") ?? "");
   const to = new Date(c.req.query("to") ?? "");
