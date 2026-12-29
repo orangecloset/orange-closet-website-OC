@@ -19,12 +19,20 @@ import { api, type CmsUser } from "../lib/api";
 
 const CACHE_TTL_MS = 60_000;
 const accountsCache = { data: null as CmsUser[] | null, ts: 0 };
+const ownAccountCache = {
+  userId: null as string | null,
+  data: null as CmsUser | null,
+  ts: 0,
+};
 import { getCmsSession, isAdminOrAbove, isSuperAdminRole, updateStoredUser } from "../store/auth";
 import { formatDate } from "../lib/utils";
 
 function invalidateAccountsCache() {
   accountsCache.data = null;
   accountsCache.ts = 0;
+  ownAccountCache.data = null;
+  ownAccountCache.ts = 0;
+  ownAccountCache.userId = null;
 }
 
 function roleBadge(role: string, blocked = false) {
@@ -62,11 +70,22 @@ export default function AccountsPage() {
   const canManageAccounts = isAdminOrAbove(me?.role);
   const isSuperAdmin = isSuperAdminRole(me?.role);
 
+  const ownAccountValid =
+    !canManageAccounts &&
+    me?.id === ownAccountCache.userId &&
+    ownAccountCache.data !== null &&
+    Date.now() - ownAccountCache.ts < CACHE_TTL_MS;
   const accountsValid =
     canManageAccounts && accountsCache.data && Date.now() - accountsCache.ts < CACHE_TTL_MS;
 
-  const [users, setUsers] = useState<CmsUser[]>(accountsValid ? accountsCache.data! : []);
-  const [loading, setLoading] = useState(!accountsValid);
+  const [users, setUsers] = useState<CmsUser[]>(
+    accountsValid
+      ? accountsCache.data!
+      : ownAccountValid
+        ? [ownAccountCache.data!]
+        : []
+  );
+  const [loading, setLoading] = useState(!accountsValid && !ownAccountValid);
   const [deleteTarget, setDeleteTarget] = useState<CmsUser | null>(null);
   const [blockTarget, setBlockTarget] = useState<CmsUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -83,8 +102,23 @@ export default function AccountsPage() {
   const loadUsers = useCallback(
     async (force = false) => {
       if (!canManageAccounts) {
+        const userId = me?.id;
+        if (
+          !force &&
+          userId &&
+          ownAccountCache.userId === userId &&
+          ownAccountCache.data &&
+          Date.now() - ownAccountCache.ts < CACHE_TTL_MS
+        ) {
+          setUsers([ownAccountCache.data]);
+          setLoading(false);
+          return;
+        }
         try {
           const self = await api.getMyAccount();
+          ownAccountCache.userId = self.id;
+          ownAccountCache.data = self;
+          ownAccountCache.ts = Date.now();
           setUsers([self]);
         } catch (err) {
           console.error("[cms] failed to load account", err);
@@ -112,7 +146,7 @@ export default function AccountsPage() {
         setLoading(false);
       }
     },
-    [canManageAccounts, showToast]
+    [canManageAccounts, me?.id, showToast]
   );
 
   useEffect(() => {
@@ -258,42 +292,32 @@ export default function AccountsPage() {
 
   const renderActions = (u: CmsUser) => {
     if (!canManageAccounts) {
-      return (
-        <ActionMenu
-          items={[
-            { label: "Edit", icon: <Pencil className="h-4 w-4" />, onClick: () => setProfileOpen(true) },
-          ]}
-        />
-      );
+      return null;
     }
+    if (u.id === me?.id) return null;
     if (busyId === u.id) {
       return <Loader2 className="h-4 w-4 animate-spin text-[var(--fg-muted)]" />;
     }
-    const isMe = u.id === me?.id;
     const isBlocked = Boolean(u.blocked || u.role === "pending");
     const items = [
       { label: "Edit", icon: <Pencil className="h-4 w-4" />, onClick: () => openEditAccount(u) },
-      ...(!isMe
-        ? [
-            isBlocked
-              ? {
-                  label: "Unblock",
-                  icon: <Check className="h-4 w-4" />,
-                  onClick: () => void handleSetBlocked(u, false),
-                }
-              : {
-                  label: "Block",
-                  icon: <Ban className="h-4 w-4" />,
-                  onClick: () => setBlockTarget(u),
-                },
-            {
-              label: "Delete",
-              icon: <Trash2 className="h-4 w-4" />,
-              danger: true,
-              onClick: () => setDeleteTarget(u),
-            },
-          ]
-        : []),
+      isBlocked
+        ? {
+            label: "Unblock",
+            icon: <Check className="h-4 w-4" />,
+            onClick: () => void handleSetBlocked(u, false),
+          }
+        : {
+            label: "Block",
+            icon: <Ban className="h-4 w-4" />,
+            onClick: () => setBlockTarget(u),
+          },
+      {
+        label: "Delete",
+        icon: <Trash2 className="h-4 w-4" />,
+        danger: true,
+        onClick: () => setDeleteTarget(u),
+      },
     ];
     return <ActionMenu items={items} />;
   };
@@ -317,10 +341,7 @@ export default function AccountsPage() {
               </Button>
             </>
           ) : (
-            <Button variant="primary" size="header" onClick={() => setProfileOpen(true)}>
-              <Pencil className="h-4 w-4" />
-              Edit Account
-            </Button>
+            myAccountButton
           )
         }
       />
@@ -334,19 +355,21 @@ export default function AccountsPage() {
                 <th className="px-6 py-2.5 font-medium">Email</th>
                 <th className="w-36 px-6 py-2.5 font-medium">Role</th>
                 <th className="w-32 px-6 py-2.5 font-medium">Joined</th>
-                <th className="w-24 px-6 py-2.5 font-medium text-right">Actions</th>
+                {canManageAccounts && (
+                  <th className="w-24 px-6 py-2.5 font-medium text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center">
+                  <td colSpan={canManageAccounts ? 5 : 4} className="px-6 py-12 text-center">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin text-[var(--fg-muted)]" />
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">
+                  <td colSpan={canManageAccounts ? 5 : 4} className="px-6 py-12 text-center text-sm text-[var(--fg-muted)]">
                     No accounts yet.
                   </td>
                 </tr>
@@ -369,11 +392,13 @@ export default function AccountsPage() {
                       <td className="whitespace-nowrap px-6 py-3 text-sm text-[var(--fg-muted)]">
                         {formatDate(u.createdAt)}
                       </td>
-                      <td className="px-6 py-3">
-                        <div className="flex items-center justify-end">
-                          {!isSuper && renderActions(u)}
-                        </div>
-                      </td>
+                      {canManageAccounts && (
+                        <td className="px-6 py-3">
+                          <div className="flex items-center justify-end">
+                            {!isSuper && renderActions(u)}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
@@ -407,7 +432,7 @@ export default function AccountsPage() {
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {roleBadge(u.role, u.blocked)}
-                    {!isSuper && renderActions(u)}
+                    {canManageAccounts && !isSuper && renderActions(u)}
                   </div>
                 </div>
               </div>
