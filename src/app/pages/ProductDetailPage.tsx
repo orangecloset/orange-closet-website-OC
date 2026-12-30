@@ -713,7 +713,7 @@ export default function ProductDetailPage() {
       el.removeEventListener("pointerup", handlePointerUp);
       el.removeEventListener("pointercancel", handlePointerCancel);
     };
-  }, []);
+  }, [product, initialImagesReady]);
 
   useEffect(() => {
     setPickedColor(null);
