@@ -1793,26 +1793,26 @@ export default function ProductDetailPage() {
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(-1); }}
-              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 -translate-x-[calc(100%+0.375rem)] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white lg:bottom-auto lg:left-2 lg:top-1/2 lg:h-auto lg:w-auto lg:-translate-x-0 lg:-translate-y-1/2 lg:bg-transparent lg:text-gray-400 lg:backdrop-blur-none lg:hover:bg-transparent"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 -translate-x-[calc(100%+0.375rem)] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white md:bottom-auto md:left-2 md:top-1/2 md:h-auto md:w-auto md:-translate-x-0 md:-translate-y-1/2 md:bg-transparent md:text-gray-400 md:backdrop-blur-none md:hover:bg-transparent"
               aria-label="Previous image"
             >
-              <ChevronLeft className="h-5 w-5 lg:h-10 lg:w-10" />
+              <ChevronLeft className="h-5 w-5 md:h-10 md:w-10" />
             </button>
           )}
 
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(1); }}
-              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 translate-x-[0.375rem] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white lg:bottom-auto lg:left-auto lg:right-2 lg:top-1/2 lg:h-auto lg:w-auto lg:translate-x-0 lg:-translate-y-1/2 lg:bg-transparent lg:text-gray-400 lg:backdrop-blur-none lg:hover:bg-transparent"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 translate-x-[0.375rem] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white md:bottom-auto md:left-auto md:right-2 md:top-1/2 md:h-auto md:w-auto md:translate-x-0 md:-translate-y-1/2 md:bg-transparent md:text-gray-400 md:backdrop-blur-none md:hover:bg-transparent"
               aria-label="Next image"
             >
-              <ChevronRight className="h-5 w-5 lg:h-10 lg:w-10" />
+              <ChevronRight className="h-5 w-5 md:h-10 md:w-10" />
             </button>
           )}
 
           <div
             ref={lightboxImageRef}
-            className={`relative max-h-[80vh] max-w-[90vw] touch-none select-none sm:max-h-[90vh] ${
+            className={`relative max-h-[80vh] max-w-[90vw] touch-none select-none sm:max-h-[90vh] md:max-w-[calc(100vw-7rem)] ${
               lightboxZoomed ? "cursor-grab" : "cursor-zoom-in"
             }`}
             style={{ transformOrigin: "center center" }}
@@ -1826,7 +1826,7 @@ export default function ProductDetailPage() {
               src={activeImages[lightboxIndex]}
               alt={`${product.name} - ${color.name}`}
               crossOrigin="anonymous"
-              className={`lightbox-image max-h-[80vh] max-w-[90vw] object-contain select-none sm:max-h-[90vh] ${
+              className={`lightbox-image max-h-[80vh] max-w-[90vw] object-contain select-none sm:max-h-[90vh] md:max-w-[calc(100vw-7rem)] ${
                 lightboxClosing ? "" : "anim-in"
               }`}
               draggable={false}
@@ -1839,7 +1839,7 @@ export default function ProductDetailPage() {
               src={lightboxFade}
               alt={`${product.name} - ${color.name}`}
               crossOrigin="anonymous"
-              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[80vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none sm:max-h-[90vh]"
+              className="pointer-events-none absolute left-1/2 top-1/2 z-[5] max-h-[80vh] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 object-contain select-none sm:max-h-[90vh] md:max-w-[calc(100vw-7rem)]"
               style={{ transition: "opacity 350ms ease-out", opacity: 1 }}
               ref={(el) => {
                 if (el) {
