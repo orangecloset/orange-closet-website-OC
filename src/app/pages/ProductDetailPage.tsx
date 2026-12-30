@@ -540,12 +540,18 @@ export default function ProductDetailPage() {
 
   const galleryRef = useRef<HTMLDivElement>(null);
   const imageCountRef = useRef(0);
+  const imageIndexRef = useRef(0);
   const lockedRef = useRef(false);
   const wheelAccumRef = useRef(0);
   const lockTimeoutRef = useRef<number | undefined>(undefined);
   const lightboxDebounceRef = useRef(false);
-  const touchStartXRef = useRef<number | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
+  const swipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    axis: "x" | "y" | null;
+  } | null>(null);
+  const ignoreGalleryClickUntilRef = useRef(0);
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const thumbScrollRef = useRef<HTMLDivElement>(null);
   const [thumbScrollState, setThumbScrollState] = useState({ up: false, down: false });
@@ -561,6 +567,17 @@ export default function ProductDetailPage() {
     const update = () => {
       isDesktopRef.current = mq.matches;
       setIsDesktop(mq.matches);
+    };
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const finePointerRef = useRef(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const update = () => {
+      finePointerRef.current = mq.matches;
     };
     update();
     mq.addEventListener("change", update);
@@ -615,77 +632,86 @@ export default function ProductDetailPage() {
     if (!el) return;
 
     const handleWheel = (e: WheelEvent) => {
+      if (!isDesktopRef.current || !finePointerRef.current) return;
       if (imageCountRef.current <= 1) return;
+      const delta =
+        e.deltaMode === 1
+          ? e.deltaY * 16
+          : e.deltaMode === 2
+            ? e.deltaY * window.innerHeight
+            : e.deltaY;
+      const direction = delta > 0 ? 1 : -1;
+      const current = imageIndexRef.current;
+      const canAdvance =
+        direction > 0 ? current < imageCountRef.current - 1 : current > 0;
+      if (!canAdvance) {
+        wheelAccumRef.current = 0;
+        return;
+      }
       e.preventDefault();
       if (lockedRef.current) {
         wheelAccumRef.current = 0;
         return;
       }
-      wheelAccumRef.current += e.deltaY;
+      wheelAccumRef.current += delta;
       if (Math.abs(wheelAccumRef.current) >= 40) {
-        const direction = wheelAccumRef.current > 0 ? 1 : -1;
         wheelAccumRef.current = 0;
         advanceRef.current(direction);
       }
     };
 
-    const handleTouchStart = (e: TouchEvent) => {
-      if (imageCountRef.current <= 1) return;
-      touchStartXRef.current = e.touches[0]?.clientX ?? null;
-      touchStartYRef.current = e.touches[0]?.clientY ?? null;
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (imageCountRef.current <= 1) return;
-      if (isDesktopRef.current) {
-        if (e.cancelable) e.preventDefault();
-        return;
-      }
-      const startX = touchStartXRef.current;
-      const startY = touchStartYRef.current;
-      const touch = e.touches[0];
-      if (startX === null || startY === null || !touch) return;
-      const dx = touch.clientX - startX;
-      const dy = touch.clientY - startY;
-      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8 && e.cancelable) {
-        e.preventDefault();
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" || imageCountRef.current <= 1) return;
+      swipeRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        axis: null,
+      };
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
       }
     };
 
-    const handleTouchEnd = (e: TouchEvent) => {
-      if (imageCountRef.current <= 1) {
-        touchStartXRef.current = null;
-        touchStartYRef.current = null;
-        return;
-      }
-      const startX = touchStartXRef.current;
-      const startY = touchStartYRef.current;
-      touchStartXRef.current = null;
-      touchStartYRef.current = null;
-      if (startX === null || startY === null) return;
-      const changed = e.changedTouches[0];
-      if (!changed) return;
-      const dx = changed.clientX - startX;
-      const dy = changed.clientY - startY;
-      if (isDesktopRef.current) {
-        if (Math.abs(dy) < 30) return;
-        advanceRef.current(dy < 0 ? 1 : -1);
-      } else {
-        if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy)) return;
-        advanceRef.current(dx < 0 ? 1 : -1);
-      }
+    const handlePointerMove = (e: PointerEvent) => {
+      const swipe = swipeRef.current;
+      if (!swipe || swipe.pointerId !== e.pointerId) return;
+      const dx = e.clientX - swipe.startX;
+      const dy = e.clientY - swipe.startY;
+      if (swipe.axis !== null) return;
+      if (Math.hypot(dx, dy) < 8) return;
+      swipe.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
     };
+
+    const finishSwipe = (e: PointerEvent, cancelled: boolean) => {
+      const swipe = swipeRef.current;
+      if (!swipe || swipe.pointerId !== e.pointerId) return;
+      swipeRef.current = null;
+      if (cancelled || swipe.axis !== "x" || imageCountRef.current <= 1) return;
+      const dx = e.clientX - swipe.startX;
+      const dy = e.clientY - swipe.startY;
+      if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+      ignoreGalleryClickUntilRef.current = performance.now() + 350;
+      advanceRef.current(dx < 0 ? 1 : -1);
+    };
+
+    const handlePointerUp = (e: PointerEvent) => finishSwipe(e, false);
+    const handlePointerCancel = (e: PointerEvent) => finishSwipe(e, true);
 
     el.addEventListener("wheel", handleWheel, { passive: false });
-    el.addEventListener("touchstart", handleTouchStart, { passive: true });
-    el.addEventListener("touchmove", handleTouchMove, { passive: false });
-    el.addEventListener("touchend", handleTouchEnd, { passive: true });
+    el.addEventListener("pointerdown", handlePointerDown);
+    el.addEventListener("pointermove", handlePointerMove);
+    el.addEventListener("pointerup", handlePointerUp);
+    el.addEventListener("pointercancel", handlePointerCancel);
 
     return () => {
       el.removeEventListener("wheel", handleWheel);
-      el.removeEventListener("touchstart", handleTouchStart);
-      el.removeEventListener("touchmove", handleTouchMove);
-      el.removeEventListener("touchend", handleTouchEnd);
+      el.removeEventListener("pointerdown", handlePointerDown);
+      el.removeEventListener("pointermove", handlePointerMove);
+      el.removeEventListener("pointerup", handlePointerUp);
+      el.removeEventListener("pointercancel", handlePointerCancel);
     };
   }, []);
 
@@ -715,13 +741,39 @@ export default function ProductDetailPage() {
   }, [activeImages.length]);
 
   useEffect(() => {
-    const activeThumb = thumbRefs.current[imageIndex];
-    activeThumb?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "nearest",
-    });
+    imageIndexRef.current = imageIndex;
   }, [imageIndex]);
+
+  useEffect(() => {
+    const container = thumbScrollRef.current;
+    const activeThumb = thumbRefs.current[imageIndex];
+    if (!container || !activeThumb) return;
+    const thumbRect = activeThumb.getBoundingClientRect();
+    const boxRect = container.getBoundingClientRect();
+    if (isDesktop) {
+      if (thumbRect.top < boxRect.top + 8) {
+        container.scrollBy({
+          top: thumbRect.top - boxRect.top - 8,
+          behavior: "smooth",
+        });
+      } else if (thumbRect.bottom > boxRect.bottom - 8) {
+        container.scrollBy({
+          top: thumbRect.bottom - boxRect.bottom + 8,
+          behavior: "smooth",
+        });
+      }
+    } else if (thumbRect.left < boxRect.left + 8) {
+      container.scrollBy({
+        left: thumbRect.left - boxRect.left - 8,
+        behavior: "smooth",
+      });
+    } else if (thumbRect.right > boxRect.right - 8) {
+      container.scrollBy({
+        left: thumbRect.right - boxRect.right + 8,
+        behavior: "smooth",
+      });
+    }
+  }, [imageIndex, isDesktop, activeImages.length]);
 
   const needsSize = hasSizeSelector(activeColorObj);
   const cmsTypeInfo = product ? types.find((t) => t.slug === product.type) : undefined;
@@ -1424,7 +1476,14 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            <div ref={galleryRef} className="order-1 lg:order-2 relative flex-1 bg-[#f5f5f5] cursor-zoom-in" onClick={() => { if (activeImages.length > 0) openLightbox(imageIndex); }}>
+            <div
+              ref={galleryRef}
+              className="order-1 lg:order-2 relative flex-1 touch-pan-y bg-[#f5f5f5] cursor-zoom-in select-none"
+              onClick={() => {
+                if (performance.now() < ignoreGalleryClickUntilRef.current) return;
+                if (activeImages.length > 0) openLightbox(imageIndex);
+              }}
+            >
               <div className="relative aspect-square sm:aspect-[4/3] lg:aspect-[3/4] w-full overflow-hidden">
                 {activeImages.length > 0 ? (
                   <div
