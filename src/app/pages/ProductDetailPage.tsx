@@ -1793,20 +1793,20 @@ export default function ProductDetailPage() {
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(-1); }}
-              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 -translate-x-[calc(100%+0.375rem)] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white sm:bottom-auto sm:left-4 sm:top-1/2 sm:h-auto sm:w-auto sm:-translate-x-0 sm:-translate-y-1/2 sm:bg-transparent sm:text-gray-400 sm:backdrop-blur-none sm:hover:bg-transparent"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 -translate-x-[calc(100%+0.375rem)] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white lg:bottom-auto lg:left-2 lg:top-1/2 lg:h-auto lg:w-auto lg:-translate-x-0 lg:-translate-y-1/2 lg:bg-transparent lg:text-gray-400 lg:backdrop-blur-none lg:hover:bg-transparent"
               aria-label="Previous image"
             >
-              <ChevronLeft className="h-5 w-5 sm:h-10 sm:w-10" />
+              <ChevronLeft className="h-5 w-5 lg:h-10 lg:w-10" />
             </button>
           )}
 
           {activeImages.length > 1 && !lightboxZoomed && (
             <button
               onClick={(e) => { e.stopPropagation(); navigateLightboxRef.current(1); }}
-              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 translate-x-[0.375rem] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white sm:bottom-auto sm:left-auto sm:right-4 sm:top-1/2 sm:h-auto sm:w-auto sm:translate-x-0 sm:-translate-y-1/2 sm:bg-transparent sm:text-gray-400 sm:backdrop-blur-none sm:hover:bg-transparent"
+              className="absolute bottom-4 left-1/2 z-10 flex h-10 w-10 translate-x-[0.375rem] items-center justify-center rounded-full bg-white/10 text-white/90 backdrop-blur-sm transition-colors hover:bg-white/20 hover:text-white lg:bottom-auto lg:left-auto lg:right-2 lg:top-1/2 lg:h-auto lg:w-auto lg:translate-x-0 lg:-translate-y-1/2 lg:bg-transparent lg:text-gray-400 lg:backdrop-blur-none lg:hover:bg-transparent"
               aria-label="Next image"
             >
-              <ChevronRight className="h-5 w-5 sm:h-10 sm:w-10" />
+              <ChevronRight className="h-5 w-5 lg:h-10 lg:w-10" />
             </button>
           )}
 

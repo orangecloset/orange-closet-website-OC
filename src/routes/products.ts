@@ -300,6 +300,15 @@ app.get("/", async (c) => {
     from jsonb_array_elements(${schema.products.colors}) c,
         jsonb_array_elements(c->'sizes') s
   ), 0)`;
+  const hasSoldOutColor = sql<boolean>`exists (
+    select 1
+    from jsonb_array_elements(coalesce(${schema.products.colors}, '[]'::jsonb)) sc
+    where coalesce((
+      select sum((ss->>'stock')::int)
+      from jsonb_array_elements(coalesce(sc->'sizes', '[]'::jsonb)) ss
+    ), 0) <= 0
+  )`;
+  const adminSoldOut = sql<boolean>`(${stockTotal} <= 0 or ${hasSoldOutColor})`;
 
   if (c.req.query("stats") === "1") {
     const [countResult, soldOutRows] = await Promise.all([
@@ -308,7 +317,7 @@ app.get("/", async (c) => {
           total: sql<number>`count(*)::int`,
           active: sql<number>`(count(*) filter (where ${schema.products.status} = 'active'))::int`,
           draft: sql<number>`(count(*) filter (where ${schema.products.status} = 'draft'))::int`,
-          soldOut: sql<number>`(count(*) filter (where ${stockTotal} <= 0))::int`,
+          soldOut: sql<number>`(count(*) filter (where ${adminSoldOut}))::int`,
           addedThisWeek: sql<number>`(count(*) filter (where ${schema.products.createdAt} > now() - interval '7 days'))::int`,
         })
         .from(schema.products)
@@ -316,7 +325,7 @@ app.get("/", async (c) => {
       db
         .select()
         .from(schema.products)
-        .where(and(isNull(schema.products.deletedAt), sql`${stockTotal} <= 0`))
+        .where(and(isNull(schema.products.deletedAt), adminSoldOut))
         .orderBy(desc(schema.products.createdAt)),
     ]);
 
@@ -360,7 +369,9 @@ app.get("/", async (c) => {
   if (category && category !== "all") conditions.push(eq(schema.products.category, category));
   if (!isDeletedView && status && status !== "all") conditions.push(eq(schema.products.status, status));
   if (availability === "available") conditions.push(sql`${stockTotal} > 0`);
-  if (availability === "soldout") conditions.push(sql`${stockTotal} <= 0`);
+  if (availability === "soldout") {
+    conditions.push(isCatalogRequest ? sql`${stockTotal} <= 0` : adminSoldOut);
+  }
   if (brand) conditions.push(eq(schema.products.brand, brand));
   if (color) {
     conditions.push(sql`EXISTS (

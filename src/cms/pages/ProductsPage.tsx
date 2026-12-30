@@ -29,8 +29,12 @@ const AVAILABILITY_LABELS: Record<string, string> = {
 };
 
 function isSoldOut(p: CmsProduct): boolean {
-  return p.colors.every((c) =>
-    (c.sizes ?? []).every((vs) => vs.stock <= 0)
+  return totalStock(p) <= 0;
+}
+
+function hasSoldOutColor(p: CmsProduct): boolean {
+  return p.colors.length === 0 || p.colors.some(
+    (c) => (c.sizes ?? []).reduce((sum, vs) => sum + vs.stock, 0) <= 0
   );
 }
 
@@ -43,6 +47,7 @@ function totalStock(p: CmsProduct): number {
 
 function statusBadge(p: CmsProduct, isNew: boolean) {
   if (isSoldOut(p)) return <Badge color="red">Sold Out</Badge>;
+  if (hasSoldOutColor(p)) return <Badge color="orange">Partially Sold Out</Badge>;
   if (isNew && p.status === "active") return <Badge color="blue">New</Badge>;
   switch (p.status) {
     case "draft": return <Badge color="grey">Draft</Badge>;

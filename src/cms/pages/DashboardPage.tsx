@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useCms } from "../store/cmsContext";
+import type { CmsProduct } from "../../data/store-types";
 import type { ProductStats, SalesStats } from "../lib/api";
 import {
   useDashboardProductStats,
@@ -22,6 +23,17 @@ const EMPTY_STATS: ProductStats = {
   addedThisWeek: 0,
   soldOutProducts: [],
 };
+
+function isPartiallySoldOut(p: CmsProduct): boolean {
+  const total = p.colors.reduce(
+    (sum, c) => sum + (c.sizes ?? []).reduce((s, vs) => s + vs.stock, 0),
+    0
+  );
+  if (total <= 0) return false;
+  return p.colors.some(
+    (c) => (c.sizes ?? []).reduce((sum, vs) => sum + vs.stock, 0) <= 0
+  );
+}
 
 type DashboardRange = 7 | 30 | 90;
 const RANGE_OPTIONS: readonly DashboardRange[] = [7, 30, 90];
@@ -377,7 +389,7 @@ export default function DashboardPage() {
         <Container className="w-full xl:col-span-2">
           <Header
             title="Out of Stock"
-            subtitle="Products with no remaining stock"
+            subtitle="Products with sold-out colors or no remaining stock"
             actions={
               <button
                 type="button"
@@ -397,25 +409,30 @@ export default function DashboardPage() {
               {stats.soldOutProducts.length === 0 && (
                 <p className="px-4 py-4 text-sm text-[var(--fg-muted)] sm:px-6">No out of stock products.</p>
               )}
-              {stats.soldOutProducts.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={openSoldOutProducts}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
-                >
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-400"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm text-[var(--fg-base)]">{p.name}</p>
-                    <p className="text-xs text-[var(--fg-muted)]">{typeLabel(p.type)}</p>
-                  </div>
-                  <Badge color="red">Sold Out</Badge>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-disabled)]" />
-                </button>
-              ))}
+              {stats.soldOutProducts.map((p) => {
+                const partial = isPartiallySoldOut(p);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={openSoldOutProducts}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
+                  >
+                    <span
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${partial ? "bg-orange-400" : "bg-red-400"}`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-[var(--fg-base)]">{p.name}</p>
+                      <p className="text-xs text-[var(--fg-muted)]">{typeLabel(p.type)}</p>
+                    </div>
+                    <Badge color={partial ? "orange" : "red"}>
+                      {partial ? "Partially Sold Out" : "Sold Out"}
+                    </Badge>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-disabled)]" />
+                  </button>
+                );
+              })}
             </div>
           )}
         </Container>
