@@ -65,7 +65,7 @@ export function useScrollRestoration() {
         return;
       }
 
-      let frames = 0;
+      let deadline = 0;
 
       const onUserInput = () => {
         cancelRestore();
@@ -103,15 +103,15 @@ export function useScrollRestoration() {
         const reachedTarget =
           maxScroll >= target && Math.abs(window.scrollY - target) <= 1;
 
-        if (reachedTarget || frames >= 120) {
+        if (reachedTarget || performance.now() >= deadline) {
           finish();
           return;
         }
 
-        frames += 1;
         state.raf = requestAnimationFrame(apply);
       };
 
+      deadline = performance.now() + 10_000;
       restoreRef.current = state;
       window.addEventListener("wheel", onUserInput, { passive: true });
       window.addEventListener("touchstart", onUserInput, { passive: true });

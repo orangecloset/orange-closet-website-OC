@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { getDb, schema } from "../lib/db.js";
 import { getAuthUser, isAdminOrAbove } from "../lib/auth.js";
@@ -420,7 +420,8 @@ app.get("/", async (c) => {
               ? [sql`${schema.products.name} asc`]
               : sort === "name-desc"
                 ? [sql`${schema.products.name} desc`]
-                : [desc(schema.products.createdAt)])
+                : [desc(schema.products.createdAt)]),
+        asc(schema.products.id)
       )
       .limit(limit)
       .offset((page - 1) * limit),

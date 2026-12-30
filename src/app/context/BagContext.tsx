@@ -234,7 +234,7 @@ export function BagProvider({ children }: { children: ReactNode }) {
         const existing = prev.find((entry) => sameItem(entry, item));
         if (!existing) return prev;
         const max = Math.max(1, Math.floor(maxQuantity));
-        const nextQuantity = Math.max(1, Math.min(max, Math.floor(quantity)));
+        const nextQuantity = Math.max(1, Math.min(max, Math.floor(quantity), max));
         if (nextQuantity === existing.quantity) return prev;
         return prev.map((entry) =>
           entry === existing ? { ...entry, quantity: nextQuantity } : entry

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useLocation, useNavigationType, useParams, Link } from "react-router-dom";
 import { Check, ChevronDown, ChevronLeft, SlidersHorizontal } from "lucide-react";
 import type { Product, ProductColor, ProductType } from "../../data/products";
 import { productColorCss } from "../../data/products";
@@ -10,6 +10,7 @@ import { useViewport } from "../hooks/useViewport";
 import ProductCard from "../components/ProductCard";
 import ImageWithFallback from "../components/ImageWithFallback";
 import { ProductCardSkeleton } from "../components/ProductCardSkeleton";
+import { getStoredListingPage, setStoredListingPage } from "../lib/listingPageStorage";
 
 const SORT_OPTIONS = [
   { label: "Newest", value: "newest" },
@@ -42,6 +43,71 @@ type CachedCategory = {
 };
 
 const categoryCache = new Map<string, CachedCategory>();
+
+type CategoryBrowseState = {
+  sortBy: string;
+  brand: string;
+  selectedColor: string;
+  availability: "all" | "available" | "sold";
+  onSaleOnly: boolean;
+};
+
+const CATEGORY_BROWSE_STORAGE_KEY = "orange-category-browse-state";
+const CATEGORY_BROWSE_MAX_ENTRIES = 40;
+
+function isCategoryBrowseState(value: unknown): value is CategoryBrowseState {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.sortBy === "string" &&
+    typeof entry.brand === "string" &&
+    typeof entry.selectedColor === "string" &&
+    (entry.availability === "all" ||
+      entry.availability === "available" ||
+      entry.availability === "sold") &&
+    typeof entry.onSaleOnly === "boolean"
+  );
+}
+
+function loadCategoryBrowseState(): Map<string, CategoryBrowseState> {
+  const states = new Map<string, CategoryBrowseState>();
+  try {
+    const raw = sessionStorage.getItem(CATEGORY_BROWSE_STORAGE_KEY);
+    if (!raw) return states;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return states;
+    for (const [pathname, state] of Object.entries(parsed)) {
+      if (isCategoryBrowseState(state)) states.set(pathname, state);
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return states;
+}
+
+const categoryBrowseState = loadCategoryBrowseState();
+
+function persistCategoryBrowseState(): void {
+  try {
+    sessionStorage.setItem(
+      CATEGORY_BROWSE_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(categoryBrowseState))
+    );
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function saveCategoryBrowseState(pathname: string, state: CategoryBrowseState): void {
+  categoryBrowseState.delete(pathname);
+  categoryBrowseState.set(pathname, state);
+  while (categoryBrowseState.size > CATEGORY_BROWSE_MAX_ENTRIES) {
+    const oldestKey = categoryBrowseState.keys().next().value;
+    if (oldestKey === undefined) break;
+    categoryBrowseState.delete(oldestKey);
+  }
+  persistCategoryBrowseState();
+}
 
 function getCachedCategory(key: string): CachedCategory | undefined {
   const cached = categoryCache.get(key);
@@ -77,46 +143,82 @@ function cacheCategoryPage(key: string, page: number, result: CatalogProductPage
   }
 }
 
-function getCachedCategoryResults(cached: CachedCategory) {
+function getCachedCategoryResults(cached: CachedCategory, upToPage = Number.POSITIVE_INFINITY) {
   const firstPage = cached.pages.get(1)?.result;
   if (!firstPage) return null;
   const products: Product[] = [];
-  for (let page = 1; page <= firstPage.totalPages; page += 1) {
+  let lastPage = 0;
+  const maxPage = Math.min(firstPage.totalPages, upToPage);
+  for (let page = 1; page <= maxPage; page += 1) {
     const result = cached.pages.get(page)?.result;
     if (!result) break;
     products.push(...result.data);
+    lastPage = page;
   }
+  if (lastPage === 0) return null;
   return {
     products,
     totalItems: firstPage.totalItems,
     totalPages: firstPage.totalPages,
     facets: firstPage.facets,
+    lastPage,
   };
 }
 
 export default function CategoryPage() {
   const { type, category } = useParams<{ type?: string; category?: string }>();
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   const { fetchProducts, types, loading } = useCatalog();
   const viewport = useViewport();
   const pageSize = viewport === "desktop" ? 32 : 30;
-  const [sortBy, setSortBy] = useState("newest");
+  const [initialBrowse] = useState<CategoryBrowseState | null>(() =>
+    navigationType === "POP" ? (categoryBrowseState.get(pathname) ?? null) : null
+  );
+  const [sortBy, setSortBy] = useState(initialBrowse?.sortBy ?? "newest");
   const [sortOpen, setSortOpen] = useState(false);
-  const [brand, setBrand] = useState("");
+  const [brand, setBrand] = useState(initialBrowse?.brand ?? "");
   const [brandOpen, setBrandOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [selectedColor, setSelectedColor] = useState<string>("");
-  const [availability, setAvailability] = useState<"all" | "available" | "sold">("all");
-  const [onSaleOnly, setOnSaleOnly] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [totalItems, setTotalItems] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [page, setPage] = useState(1);
-  const [listLoading, setListLoading] = useState(false);
+  const [selectedColor, setSelectedColor] = useState<string>(initialBrowse?.selectedColor ?? "");
+  const [availability, setAvailability] = useState<"all" | "available" | "sold">(
+    initialBrowse?.availability ?? "all"
+  );
+  const [onSaleOnly, setOnSaleOnly] = useState(initialBrowse?.onSaleOnly ?? false);
+  const queryKey = JSON.stringify([
+    type,
+    category,
+    sortBy,
+    brand,
+    selectedColor,
+    availability,
+    onSaleOnly,
+    pageSize,
+  ]);
+  const [initialSnapshot] = useState(() => {
+    if (navigationType !== "POP") return null;
+    const cached = getCachedCategory(queryKey);
+    return cached ? getCachedCategoryResults(cached) : null;
+  });
+  const [initialStoredPage] = useState(() =>
+    navigationType === "POP" ? getStoredListingPage(queryKey) : null
+  );
+  const [products, setProducts] = useState<Product[]>(() => initialSnapshot?.products ?? []);
+  const [totalItems, setTotalItems] = useState(() => initialSnapshot?.totalItems ?? 0);
+  const [totalPages, setTotalPages] = useState(() => initialSnapshot?.totalPages ?? 1);
+  const [page, setPage] = useState(() =>
+    Math.max(initialSnapshot?.lastPage ?? 1, initialStoredPage ?? 1)
+  );
+  const [listLoading, setListLoading] = useState(() => initialSnapshot === null);
   const [listError, setListError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
-  const [brandOptions, setBrandOptions] = useState<string[]>([]);
-  const [availableColors, setAvailableColors] = useState<Pick<ProductColor, "name" | "hex" | "hexes">[]>([]);
-  const [hasSaleItems, setHasSaleItems] = useState(false);
+  const [brandOptions, setBrandOptions] = useState<string[]>(
+    () => initialSnapshot?.facets.brands ?? []
+  );
+  const [availableColors, setAvailableColors] = useState<Pick<ProductColor, "name" | "hex" | "hexes">[]>(
+    () => initialSnapshot?.facets.colors ?? []
+  );
+  const [hasSaleItems, setHasSaleItems] = useState(() => initialSnapshot?.facets.hasSale ?? false);
   const brandRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
   const sortRef = useRef<HTMLDivElement>(null);
@@ -144,14 +246,63 @@ export default function CategoryPage() {
   const cmsType = types.find((t) => t.slug === type);
   const productType = cmsType ? (type as ProductType) : undefined;
 
+  const routeKeyRef = useRef(`${type ?? ""}\u0000${category ?? ""}`);
+  const previousQueryKey = useRef(queryKey);
+  const skipQueryEffectRef = useRef(false);
+
   useEffect(() => {
-    setBrand("");
-    setSelectedColor("");
-    setAvailability("all");
-    setOnSaleOnly(false);
-    setPage(1);
-    setProducts([]);
-  }, [type, category]);
+    const nextRouteKey = `${type ?? ""}\u0000${category ?? ""}`;
+    if (routeKeyRef.current === nextRouteKey) return;
+    routeKeyRef.current = nextRouteKey;
+    skipQueryEffectRef.current = true;
+
+    const restored = navigationType === "POP" ? (categoryBrowseState.get(pathname) ?? null) : null;
+    const nextSortBy = restored?.sortBy ?? (navigationType === "POP" ? "newest" : sortBy);
+    const nextBrand = restored?.brand ?? "";
+    const nextSelectedColor = restored?.selectedColor ?? "";
+    const nextAvailability = restored?.availability ?? "all";
+    const nextOnSaleOnly = restored?.onSaleOnly ?? false;
+    const nextQueryKey = JSON.stringify([
+      type,
+      category,
+      nextSortBy,
+      nextBrand,
+      nextSelectedColor,
+      nextAvailability,
+      nextOnSaleOnly,
+      pageSize,
+    ]);
+
+    const cached = navigationType === "POP" ? getCachedCategory(nextQueryKey) : undefined;
+    const snapshot = cached ? getCachedCategoryResults(cached) : null;
+    const storedPage = navigationType === "POP" ? getStoredListingPage(nextQueryKey) : null;
+
+    previousQueryKey.current = nextQueryKey;
+    setSortBy(nextSortBy);
+    setBrand(nextBrand);
+    setSelectedColor(nextSelectedColor);
+    setAvailability(nextAvailability);
+    setOnSaleOnly(nextOnSaleOnly);
+    setProducts(snapshot?.products ?? []);
+    setTotalItems(snapshot?.totalItems ?? 0);
+    setTotalPages(snapshot?.totalPages ?? 1);
+    setBrandOptions(snapshot?.facets.brands ?? []);
+    setAvailableColors(snapshot?.facets.colors ?? []);
+    setHasSaleItems(snapshot?.facets.hasSale ?? false);
+    setPage(Math.max(snapshot?.lastPage ?? 1, storedPage ?? 1));
+    setListError(null);
+    setListLoading(snapshot === null);
+  }, [type, category, pathname, navigationType, pageSize, sortBy]);
+
+  useEffect(() => {
+    saveCategoryBrowseState(pathname, {
+      sortBy,
+      brand,
+      selectedColor,
+      availability,
+      onSaleOnly,
+    });
+  }, [pathname, sortBy, brand, selectedColor, availability, onSaleOnly]);
 
   useEffect(() => {
     const close = (e: Event) => {
@@ -239,24 +390,16 @@ export default function CategoryPage() {
     };
   }, [filterOpen]);
 
-  const queryKey = JSON.stringify([
-    type,
-    category,
-    sortBy,
-    brand,
-    selectedColor,
-    availability,
-    onSaleOnly,
-    pageSize,
-  ]);
-  const previousQueryKey = useRef(queryKey);
-
   useEffect(() => {
+    if (skipQueryEffectRef.current) {
+      skipQueryEffectRef.current = false;
+      return;
+    }
     if (!productType || loading) return;
     if (previousQueryKey.current !== queryKey) {
       previousQueryKey.current = queryKey;
       const cached = getCachedCategory(queryKey);
-      const cachedResults = cached ? getCachedCategoryResults(cached) : null;
+      const cachedResults = cached ? getCachedCategoryResults(cached, 1) : null;
       setProducts(cachedResults?.products ?? []);
       setTotalItems(cachedResults?.totalItems ?? 0);
       setTotalPages(cachedResults?.totalPages ?? 1);
@@ -272,68 +415,107 @@ export default function CategoryPage() {
 
     const cached = getCachedCategory(queryKey);
     const cachedPage = cached?.pages.get(page);
-    if (cachedPage) {
-      const cachedResults = getCachedCategoryResults(cached!);
-      if (cachedResults) {
-        setProducts(cachedResults.products);
-        setTotalItems(cachedResults.totalItems);
-        setTotalPages(cachedResults.totalPages);
-        if (page === 1) {
-          setBrandOptions(cachedResults.facets.brands);
-          setAvailableColors(cachedResults.facets.colors);
-          setHasSaleItems(cachedResults.facets.hasSale);
-        }
-      }
+    const cachedResults = cached ? getCachedCategoryResults(cached, page) : null;
+    if (cachedResults) {
+      setProducts(cachedResults.products);
+      setTotalItems(cachedResults.totalItems);
+      setTotalPages(cachedResults.totalPages);
+      setBrandOptions(cachedResults.facets.brands);
+      setAvailableColors(cachedResults.facets.colors);
+      setHasSaleItems(cachedResults.facets.hasSale);
+    }
+
+    const allPagesCached = cachedResults !== null && cachedResults.lastPage >= page;
+    if (allPagesCached && cachedPage) {
       if (Date.now() - cachedPage.cachedAt < CATEGORY_CACHE_STALE_MS) {
+        setStoredListingPage(queryKey, page);
         setListError(null);
         setListLoading(false);
         return;
       }
     }
 
+    const pagesToFetchSet = new Set<number>();
+    if (cachedPage) {
+      if (!allPagesCached) {
+        for (let p = 1; p <= page; p += 1) {
+          if (!cached?.pages.get(p)) pagesToFetchSet.add(p);
+        }
+      }
+      pagesToFetchSet.add(page);
+    } else {
+      for (let p = 1; p <= page; p += 1) {
+        if (!cached?.pages.get(p)) pagesToFetchSet.add(p);
+      }
+      if (pagesToFetchSet.size === 0) pagesToFetchSet.add(page);
+    }
+    const pagesToFetch = Array.from(pagesToFetchSet).sort((a, b) => a - b);
+
     const controller = new AbortController();
+    let cancelled = false;
     setListLoading(true);
     setListError(null);
-    fetchProducts(
-      {
-        page,
-        limit: pageSize,
-        type: productType,
-        category,
-        brand,
-        color: selectedColor,
-        availability: availability === "all" ? undefined : availability === "sold" ? "soldout" : "available",
-        onSale: onSaleOnly,
-        stockFirst: availability !== "sold",
-        sort: sortBy as "newest" | "price-asc" | "price-desc" | "name-asc" | "name-desc",
-        includeFacets: page === 1,
-      },
-      controller.signal
+    Promise.all(
+      pagesToFetch.map((targetPage) =>
+        fetchProducts(
+          {
+            page: targetPage,
+            limit: pageSize,
+            type: productType,
+            category,
+            brand,
+            color: selectedColor,
+            availability: availability === "all" ? undefined : availability === "sold" ? "soldout" : "available",
+            onSale: onSaleOnly,
+            stockFirst: availability !== "sold",
+            sort: sortBy as "newest" | "price-asc" | "price-desc" | "name-asc" | "name-desc",
+            includeFacets: targetPage === 1,
+          },
+          controller.signal
+        )
+      )
     )
-      .then((result) => {
-      cacheCategoryPage(queryKey, page, result);
-      const updatedCache = getCachedCategory(queryKey);
-      const cachedResults = updatedCache ? getCachedCategoryResults(updatedCache) : null;
-      if (cachedResults) {
-        setProducts(cachedResults.products);
-        setTotalItems(cachedResults.totalItems);
-        setTotalPages(cachedResults.totalPages);
-      }
-        if (page === 1) {
-          setBrandOptions(result.facets.brands);
-          setAvailableColors(result.facets.colors);
-          setHasSaleItems(result.facets.hasSale);
+      .then((results) => {
+        if (cancelled || controller.signal.aborted) return;
+        results.forEach((result, index) => {
+          cacheCategoryPage(queryKey, pagesToFetch[index], result);
+        });
+        const updatedCache = getCachedCategory(queryKey);
+        const snapshot = updatedCache ? getCachedCategoryResults(updatedCache, page) : null;
+        if (snapshot) {
+          setProducts(snapshot.products);
+          setTotalItems(snapshot.totalItems);
+          setTotalPages(snapshot.totalPages);
+          setBrandOptions(snapshot.facets.brands);
+          setAvailableColors(snapshot.facets.colors);
+          setHasSaleItems(snapshot.facets.hasSale);
+          const actualPage = Math.max(1, Math.min(page, snapshot.lastPage));
+          if (actualPage !== page) setPage(actualPage);
+          setStoredListingPage(queryKey, actualPage);
+        } else {
+          const lastResult = results[results.length - 1];
+          if (lastResult) {
+            setProducts(lastResult.data);
+            setTotalItems(lastResult.totalItems);
+            setTotalPages(lastResult.totalPages);
+            setBrandOptions(lastResult.facets.brands);
+            setAvailableColors(lastResult.facets.colors);
+            setHasSaleItems(lastResult.facets.hasSale);
+          }
         }
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (cancelled || controller.signal.aborted) return;
         console.error("[catalog] failed to load category products", error);
         setListError("Couldn't load products. Please try again.");
       })
       .finally(() => {
-        if (!controller.signal.aborted) setListLoading(false);
+        if (!cancelled && !controller.signal.aborted) setListLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [
     fetchProducts, productType, category, brand, selectedColor, availability,
     onSaleOnly, sortBy, page, loading, retryKey, queryKey,
@@ -635,7 +817,7 @@ export default function CategoryPage() {
               </button>
             </p>
           )}
-          {page < totalPages && (
+          {page < totalPages && !listError && (
             <div className="flex justify-center mt-8 px-2 sm:px-4 lg:px-6">
               <button
                 type="button"

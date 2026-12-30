@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import type { Product } from "../../data/products";
 import ProductCard from "../components/ProductCard";
 import { ProductCardSkeleton } from "../components/ProductCardSkeleton";
-import type { CatalogProductQuery } from "../context/CatalogContext";
+import type { CatalogProductPage, CatalogProductQuery } from "../context/CatalogContext";
 import { useCatalog } from "../context/CatalogContext";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useViewport } from "../hooks/useViewport";
+import { getStoredListingPage, setStoredListingPage } from "../lib/listingPageStorage";
 
 import type { ProductCardVariant } from "../components/ProductCard";
 
@@ -18,6 +19,76 @@ type CollectionPageProps = {
   variant?: ProductCardVariant;
 };
 
+const COLLECTION_CACHE_TTL_MS = 5 * 60 * 1000;
+const COLLECTION_CACHE_STALE_MS = 30 * 1000;
+const COLLECTION_CACHE_MAX_ENTRIES = 40;
+
+type CachedCollectionPage = {
+  result: CatalogProductPage;
+  cachedAt: number;
+};
+
+type CachedCollection = {
+  pages: Map<number, CachedCollectionPage>;
+  lastAccessed: number;
+};
+
+const collectionCache = new Map<string, CachedCollection>();
+
+function getCachedCollection(key: string): CachedCollection | undefined {
+  const cached = collectionCache.get(key);
+  if (!cached) return undefined;
+  const now = Date.now();
+  for (const [page, entry] of cached.pages) {
+    if (now - entry.cachedAt > COLLECTION_CACHE_TTL_MS) cached.pages.delete(page);
+  }
+  if (cached.pages.size === 0) {
+    collectionCache.delete(key);
+    return undefined;
+  }
+  cached.lastAccessed = now;
+  return cached;
+}
+
+function cacheCollectionPage(key: string, page: number, result: CatalogProductPage): void {
+  const now = Date.now();
+  const cached = getCachedCollection(key) ?? { pages: new Map(), lastAccessed: now };
+  if (page === 1) {
+    for (const cachedPage of cached.pages.keys()) {
+      if (cachedPage !== 1) cached.pages.delete(cachedPage);
+    }
+  }
+  cached.pages.set(page, { result, cachedAt: now });
+  cached.lastAccessed = now;
+  collectionCache.set(key, cached);
+  while (collectionCache.size > COLLECTION_CACHE_MAX_ENTRIES) {
+    const oldestKey = Array.from(collectionCache.entries())
+      .sort(([, a], [, b]) => a.lastAccessed - b.lastAccessed)[0]?.[0];
+    if (!oldestKey) break;
+    collectionCache.delete(oldestKey);
+  }
+}
+
+function getCachedCollectionResults(cached: CachedCollection, upToPage = Number.POSITIVE_INFINITY) {
+  const firstPage = cached.pages.get(1)?.result;
+  if (!firstPage) return null;
+  const products: Product[] = [];
+  let lastPage = 0;
+  const maxPage = Math.min(firstPage.totalPages, upToPage);
+  for (let page = 1; page <= maxPage; page += 1) {
+    const result = cached.pages.get(page)?.result;
+    if (!result) break;
+    products.push(...result.data);
+    lastPage = page;
+  }
+  if (lastPage === 0) return null;
+  return {
+    products,
+    totalPages: firstPage.totalPages,
+    lastPage,
+  };
+}
+
 export default function CollectionPage({
   title,
   query,
@@ -26,6 +97,8 @@ export default function CollectionPage({
 }: CollectionPageProps) {
   usePageTitle(title);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   const viewport = useViewport();
   const { fetchProducts, fetchProductsByIds } = useCatalog();
   const pageSize = viewport === "desktop" ? 32 : 30;
@@ -36,27 +109,46 @@ export default function CollectionPage({
   const newWithinDays = query?.newWithinDays;
   const collectionKey = isCurated
     ? `ids:${idsKey}`
-    : `${sort ?? ""}:${onSale ?? ""}:${newWithinDays ?? ""}:${pageSize}`;
+    : `${pathname}:${sort ?? ""}:${onSale ?? ""}:${newWithinDays ?? ""}:${pageSize}`;
   const previousCollectionKey = useRef(collectionKey);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [initialSnapshot] = useState(() => {
+    if (isCurated || navigationType !== "POP") return null;
+    const cached = getCachedCollection(collectionKey);
+    return cached ? getCachedCollectionResults(cached) : null;
+  });
+  const [initialStoredPage] = useState(() =>
+    !isCurated && navigationType === "POP" ? getStoredListingPage(collectionKey) : null
+  );
+  const [products, setProducts] = useState<Product[]>(() => initialSnapshot?.products ?? []);
+  const [page, setPage] = useState(() =>
+    Math.max(initialSnapshot?.lastPage ?? 1, initialStoredPage ?? 1)
+  );
+  const [totalPages, setTotalPages] = useState(() => initialSnapshot?.totalPages ?? 1);
+  const [loading, setLoading] = useState(() => initialSnapshot === null);
   const [error, setError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const skipCollectionEffectRef = useRef(false);
 
   useEffect(() => {
     if (previousCollectionKey.current === collectionKey) return;
     previousCollectionKey.current = collectionKey;
+    skipCollectionEffectRef.current = true;
     setPage(1);
     setProducts([]);
+    setTotalPages(1);
+    setError(false);
+    setLoading(true);
   }, [collectionKey]);
 
   useEffect(() => {
+    if (skipCollectionEffectRef.current) {
+      skipCollectionEffectRef.current = false;
+      return;
+    }
     let cancelled = false;
-    setLoading(true);
     setError(false);
     if (isCurated) {
+      setLoading(true);
       if (!idsKey) {
         setProducts([]);
         setLoading(false);
@@ -81,12 +173,72 @@ export default function CollectionPage({
       };
     }
 
+    const cached = getCachedCollection(collectionKey);
+    const cachedPage = cached?.pages.get(page);
+    const cachedResults = cached ? getCachedCollectionResults(cached, page) : null;
+    if (cachedResults) {
+      setProducts(cachedResults.products);
+      setTotalPages(cachedResults.totalPages);
+    }
+
+    const allPagesCached = cachedResults !== null && cachedResults.lastPage >= page;
+    if (allPagesCached && cachedPage) {
+      if (Date.now() - cachedPage.cachedAt < COLLECTION_CACHE_STALE_MS) {
+        setStoredListingPage(collectionKey, page);
+        setError(false);
+        setLoading(false);
+        return () => {
+          cancelled = true;
+        };
+      }
+    }
+
+    const pagesToFetchSet = new Set<number>();
+    if (cachedPage) {
+      if (!allPagesCached) {
+        for (let p = 1; p <= page; p += 1) {
+          if (!cached?.pages.get(p)) pagesToFetchSet.add(p);
+        }
+      }
+      pagesToFetchSet.add(page);
+    } else {
+      for (let p = 1; p <= page; p += 1) {
+        if (!cached?.pages.get(p)) pagesToFetchSet.add(p);
+      }
+      if (pagesToFetchSet.size === 0) pagesToFetchSet.add(page);
+    }
+    const pagesToFetch = Array.from(pagesToFetchSet).sort((a, b) => a - b);
+
     const controller = new AbortController();
-    fetchProducts({ sort, onSale, newWithinDays, page, limit: pageSize }, controller.signal)
-      .then((result) => {
-        if (cancelled) return;
-        setProducts((current) => page === 1 ? result.data : [...current, ...result.data]);
-        setTotalPages(result.totalPages);
+    setLoading(true);
+    Promise.all(
+      pagesToFetch.map((targetPage) =>
+        fetchProducts(
+          { sort, onSale, newWithinDays, page: targetPage, limit: pageSize },
+          controller.signal
+        )
+      )
+    )
+      .then((results) => {
+        if (cancelled || controller.signal.aborted) return;
+        results.forEach((result, index) => {
+          cacheCollectionPage(collectionKey, pagesToFetch[index], result);
+        });
+        const updatedCache = getCachedCollection(collectionKey);
+        const snapshot = updatedCache ? getCachedCollectionResults(updatedCache, page) : null;
+        if (snapshot) {
+          setProducts(snapshot.products);
+          setTotalPages(snapshot.totalPages);
+          const actualPage = Math.max(1, Math.min(page, snapshot.lastPage));
+          if (actualPage !== page) setPage(actualPage);
+          setStoredListingPage(collectionKey, actualPage);
+        } else {
+          const lastResult = results[results.length - 1];
+          if (lastResult) {
+            setProducts(lastResult.data);
+            setTotalPages(lastResult.totalPages);
+          }
+        }
       })
       .catch((cause: unknown) => {
         if (cancelled || controller.signal.aborted) return;
@@ -94,13 +246,13 @@ export default function CollectionPage({
         setError(true);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && !controller.signal.aborted) setLoading(false);
       });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [fetchProducts, fetchProductsByIds, page, isCurated, idsKey, sort, onSale, newWithinDays, pageSize, retryKey]);
+  }, [fetchProducts, fetchProductsByIds, page, isCurated, idsKey, sort, onSale, newWithinDays, pageSize, retryKey, collectionKey]);
 
   return (
     <>
@@ -148,7 +300,7 @@ export default function CollectionPage({
                 </button>
               </p>
             )}
-            {page < totalPages && !isCurated && (
+            {page < totalPages && !isCurated && !error && (
               <div className="mt-8 flex justify-center">
                 <button
                   type="button"
