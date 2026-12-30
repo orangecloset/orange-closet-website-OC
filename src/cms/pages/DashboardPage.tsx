@@ -419,15 +419,15 @@ export default function DashboardPage() {
                     className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle-hover)] sm:px-6"
                   >
                     <span
-                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${partial ? "bg-orange-400" : "bg-red-400"}`}
+                      className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-400"
                       aria-hidden="true"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-[var(--fg-base)]">{p.name}</p>
                       <p className="text-xs text-[var(--fg-muted)]">{typeLabel(p.type)}</p>
                     </div>
-                    <Badge color={partial ? "orange" : "red"}>
-                      {partial ? "Partially Sold Out" : "Sold Out"}
+                    <Badge color="red">
+                      {partial ? "Partial" : "Sold Out"}
                     </Badge>
                     <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-disabled)]" />
                   </button>

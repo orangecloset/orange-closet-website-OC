@@ -47,7 +47,7 @@ function totalStock(p: CmsProduct): number {
 
 function statusBadge(p: CmsProduct, isNew: boolean) {
   if (isSoldOut(p)) return <Badge color="red">Sold Out</Badge>;
-  if (hasSoldOutColor(p)) return <Badge color="orange">Partially Sold Out</Badge>;
+  if (hasSoldOutColor(p)) return <Badge color="red">Partial</Badge>;
   if (isNew && p.status === "active") return <Badge color="blue">New</Badge>;
   switch (p.status) {
     case "draft": return <Badge color="grey">Draft</Badge>;
