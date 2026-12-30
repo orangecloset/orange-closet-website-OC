@@ -248,13 +248,16 @@ export default function CategoryPage() {
 
   const routeKeyRef = useRef(`${type ?? ""}\u0000${category ?? ""}`);
   const previousQueryKey = useRef(queryKey);
-  const skipQueryEffectRef = useRef(false);
+  const [routeVersion, setRouteVersion] = useState(0);
+  const desiredRouteVersionRef = useRef(0);
 
   useEffect(() => {
     const nextRouteKey = `${type ?? ""}\u0000${category ?? ""}`;
     if (routeKeyRef.current === nextRouteKey) return;
     routeKeyRef.current = nextRouteKey;
-    skipQueryEffectRef.current = true;
+    const nextRouteVersion = desiredRouteVersionRef.current + 1;
+    desiredRouteVersionRef.current = nextRouteVersion;
+    setRouteVersion(nextRouteVersion);
 
     const restored = navigationType === "POP" ? (categoryBrowseState.get(pathname) ?? null) : null;
     const nextSortBy = restored?.sortBy ?? (navigationType === "POP" ? "newest" : sortBy);
@@ -391,10 +394,7 @@ export default function CategoryPage() {
   }, [filterOpen]);
 
   useEffect(() => {
-    if (skipQueryEffectRef.current) {
-      skipQueryEffectRef.current = false;
-      return;
-    }
+    if (routeVersion !== desiredRouteVersionRef.current) return;
     if (!productType || loading) return;
     if (previousQueryKey.current !== queryKey) {
       previousQueryKey.current = queryKey;
@@ -519,7 +519,7 @@ export default function CategoryPage() {
   }, [
     fetchProducts, productType, category, brand, selectedColor, availability,
     onSaleOnly, sortBy, page, loading, retryKey, queryKey,
-    pageSize,
+    pageSize, routeVersion,
   ]);
 
   const typeLabel = cmsType?.label ?? (productType as string);

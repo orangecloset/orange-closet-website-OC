@@ -127,12 +127,15 @@ export default function CollectionPage({
   const [loading, setLoading] = useState(() => initialSnapshot === null);
   const [error, setError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
-  const skipCollectionEffectRef = useRef(false);
+  const [collectionVersion, setCollectionVersion] = useState(0);
+  const desiredCollectionVersionRef = useRef(0);
 
   useEffect(() => {
     if (previousCollectionKey.current === collectionKey) return;
     previousCollectionKey.current = collectionKey;
-    skipCollectionEffectRef.current = true;
+    const nextCollectionVersion = desiredCollectionVersionRef.current + 1;
+    desiredCollectionVersionRef.current = nextCollectionVersion;
+    setCollectionVersion(nextCollectionVersion);
     setPage(1);
     setProducts([]);
     setTotalPages(1);
@@ -141,10 +144,7 @@ export default function CollectionPage({
   }, [collectionKey]);
 
   useEffect(() => {
-    if (skipCollectionEffectRef.current) {
-      skipCollectionEffectRef.current = false;
-      return;
-    }
+    if (collectionVersion !== desiredCollectionVersionRef.current) return;
     let cancelled = false;
     setError(false);
     if (isCurated) {
@@ -252,7 +252,7 @@ export default function CollectionPage({
       cancelled = true;
       controller.abort();
     };
-  }, [fetchProducts, fetchProductsByIds, page, isCurated, idsKey, sort, onSale, newWithinDays, pageSize, retryKey, collectionKey]);
+  }, [fetchProducts, fetchProductsByIds, page, isCurated, idsKey, sort, onSale, newWithinDays, pageSize, retryKey, collectionKey, collectionVersion]);
 
   return (
     <>
